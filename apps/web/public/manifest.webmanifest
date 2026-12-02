@@ -31,9 +31,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Full Songs",
-      "short_name": "Full Songs",
-      "url": "/full-songs",
+      "name": "Smart Shuffle",
+      "short_name": "Shuffle",
+      "url": "/smart-shuffle",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {

@@ -250,8 +250,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         {/* Minimalist Top Bar */}
-        <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 md:px-10 flex items-center justify-between gap-3 bg-[#090710]/75 backdrop-blur-xl pt-safe">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-14 sm:h-16 px-2.5 sm:px-6 md:px-10 flex items-center justify-between gap-1.5 sm:gap-3 bg-[#090710]/80 backdrop-blur-xl pt-safe min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link href="/home" className="md:hidden shrink-0 inline-flex items-center">
               <TunifyWordmark size="sm" />
             </Link>
@@ -259,19 +259,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => router.push('/search')}
-              className="hidden sm:inline-flex items-center gap-2.5 w-60 md:w-72 lg:w-96 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.07] text-xs text-[#A196B5] transition text-left leading-none"
+              className="hidden sm:inline-flex items-center gap-2.5 w-52 md:w-72 lg:w-96 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.07] text-xs text-[#A196B5] transition text-left leading-none"
             >
               <Search className="w-3.5 h-3.5 text-[#A855F7] shrink-0" />
               <span className="truncate leading-normal">Search songs, artists, videos...</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <select
               aria-label="Language"
               value={locale}
               onChange={(e) => setLocale(e.target.value as AppLocale)}
-              className="hidden sm:block rounded-full bg-white/[0.04] hover:bg-white/[0.07] px-3 py-1.5 text-[11px] font-semibold text-[#D8B4FE] focus:outline-none cursor-pointer transition"
+              className="rounded-full bg-white/[0.04] hover:bg-white/[0.07] px-2 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-semibold text-[#D8B4FE] focus:outline-none cursor-pointer transition"
             >
               <option value="ru" className="bg-[#171020]">RU</option>
               <option value="en" className="bg-[#171020]">EN</option>
@@ -280,38 +280,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/smart-shuffle"
-              className="md:hidden p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20 inline-flex items-center justify-center"
+              className="md:hidden p-1.5 sm:p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20 inline-flex items-center justify-center shrink-0"
               title="Smart Shuffle"
             >
               <Shuffle className="w-4 h-4" />
             </Link>
             <Link
               href="/popular"
-              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] inline-flex items-center justify-center"
+              className="hidden min-[380px]:inline-flex md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] items-center justify-center shrink-0"
               title="Popular"
             >
               <Flame className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/explore"
-              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] inline-flex items-center justify-center"
-              title="Explore"
-            >
-              <Compass className="w-4 h-4" />
             </Link>
 
             {user ? (
               <>
                 <Link
                   href="/settings"
-                  className="p-2 rounded-full text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.05] transition inline-flex items-center justify-center"
+                  className="p-1.5 sm:p-2 rounded-full text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.05] transition inline-flex items-center justify-center shrink-0"
                   title="Settings"
                 >
                   <Settings className="w-4 h-4" />
                 </Link>
                 <Link
                   href="/profile"
-                  className="inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] transition"
+                  className="inline-flex items-center gap-2 p-0.5 sm:pl-1 sm:pr-2.5 sm:py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] transition shrink-0"
                 >
                   <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#A855F7] overflow-hidden flex items-center justify-center text-xs font-bold text-[#F7F4FF] shrink-0">
                     {user.profile?.avatarUrl ? (
@@ -337,13 +330,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <Link
                   href="/login"
-                  className="px-3.5 py-2 rounded-full text-xs font-medium text-[#D8B4FE] hover:text-white transition leading-none inline-flex items-center"
+                  className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium text-[#D8B4FE] hover:text-white transition leading-none inline-flex items-center whitespace-nowrap"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
-                  className="px-4 py-2 rounded-full text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition tunify-btn-glow leading-none inline-flex items-center"
+                  className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition tunify-btn-glow leading-none inline-flex items-center whitespace-nowrap"
                 >
                   Sign Up
                 </Link>
@@ -354,9 +347,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Content */}
         <main
-          className={`flex-1 px-4 sm:px-6 md:px-10 pt-4 md:pt-6 ${
+          className={`flex-1 px-2.5 min-[360px]:px-4 sm:px-6 md:px-10 pt-3 sm:pt-5 md:pt-6 ${
             currentSong ? 'pb-60 md:pb-32' : 'pb-24 md:pb-28'
-          } max-w-[1480px] w-full mx-auto min-w-0`}
+          } max-w-[1480px] w-full mx-auto min-w-0 overflow-x-clip`}
         >
           {children}
         </main>
@@ -368,17 +361,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Persistent Global YouTube Player & Music Bar */}
       <PlayerBar />
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation Bar (5 equal flex items — fits cleanly down to 300px) */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090710]/95 backdrop-blur-2xl pb-safe"
       >
-        <div className="h-[58px] flex items-center justify-around px-1">
+        <div className="h-[58px] flex items-center justify-between px-1">
           {[
             { href: '/home', label: 'Home', icon: Home },
             { href: '/search', label: 'Search', icon: Search },
+            { href: '/explore', label: 'Explore', icon: Compass },
             { href: '/library', label: 'Library', icon: Library },
-            { href: user ? '/profile' : '/login', label: user ? 'Profile' : 'Account', icon: UserIcon },
+            { href: user ? '/profile' : '/login', label: user ? 'Profile' : 'Sign In', icon: UserIcon },
           ].map((item) => {
             const Icon = item.icon;
             const active =
@@ -388,12 +382,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-1 min-w-[60px] min-h-[44px] text-[10px] font-medium leading-none transition ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-1 min-h-[44px] px-0.5 text-[10px] font-medium leading-none transition ${
                   active ? 'text-[#D8B4FE]' : 'text-[#A196B5]'
                 }`}
               >
-                <Icon className={`w-5 h-5 shrink-0 ${active ? 'text-[#A855F7] stroke-[2.2]' : ''}`} />
-                <span>{item.label}</span>
+                <Icon className={`w-4 h-4 min-[360px]:w-5 min-[360px]:h-5 shrink-0 ${active ? 'text-[#A855F7] stroke-[2.2]' : ''}`} />
+                <span className="truncate max-w-full">{item.label}</span>
               </Link>
             );
           })}

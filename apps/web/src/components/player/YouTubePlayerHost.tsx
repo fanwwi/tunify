@@ -88,6 +88,8 @@ export function YouTubePlayerHost() {
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const loadedVideoIdRef = useRef<string | null>(null);
   const lastSavedStateRef = useRef<number>(0);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const wasPlayingBeforeHideRef = useRef<boolean>(false);
   const [apiReady, setApiReady] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
 
@@ -164,6 +166,14 @@ export function YouTubePlayerHost() {
           const s = usePlayerStore.getState();
           event.target.setVolume(Math.round(s.volume * 100));
           if (s.muted) event.target.mute();
+          // Restore saved position if reopening app/PWA mid-track
+          if (s.currentTime > 2 && s.currentTime < (s.duration || s.currentSong?.durationSec || 99999) - 3) {
+            try {
+              event.target.seekTo(s.currentTime, true);
+            } catch {
+              // ignore
+            }
+          }
           if (s.isPlaying) {
             event.target.playVideo();
           }
@@ -319,24 +329,182 @@ export function YouTubePlayerHost() {
     return () => clearInterval(interval);
   }, [playerReady, currentSong?.videoId]);
 
-  // Media Session metadata (where browser allows)
+  // Enhanced Media Session API (Lock Screen, Notification Shade, Bluetooth/Headphones)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !currentSong) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.title,
         artist: currentSong.artist,
-        album: 'TUNIFY • YouTube Music Discovery',
-        artwork: [{ src: currentSong.thumbnailUrl, sizes: '480x360', type: 'image/jpeg' }],
+        album: 'TUNIFY',
+        artwork: [
+          { src: currentSong.thumbnailUrl, sizes: '128x128', type: 'image/jpeg' },
+          { src: currentSong.thumbnailUrl, sizes: '256x256', type: 'image/jpeg' },
+          { src: currentSong.thumbnailUrl, sizes: '480x360', type: 'image/jpeg' },
+          { src: currentSong.thumbnailUrl, sizes: '512x512', type: 'image/jpeg' },
+        ],
       });
-      navigator.mediaSession.setActionHandler('play', () => setPlaying(true));
-      navigator.mediaSession.setActionHandler('pause', () => setPlaying(false));
-      navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
-      navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack(true));
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+      const setHandler = (
+        action: MediaSessionAction,
+        handler: MediaSessionActionHandler | null,
+      ) => {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch {
+          // unsupported action on this browser
+        }
+      };
+
+      setHandler('play', () => {
+        setPlaying(true);
+        try {
+          playerRef.current?.playVideo();
+        } catch {
+          // ignore
+        }
+      });
+      setHandler('pause', () => {
+        setPlaying(false);
+        try {
+          playerRef.current?.pauseVideo();
+        } catch {
+          // ignore
+        }
+      });
+      setHandler('stop', () => {
+        setPlaying(false);
+        try {
+          playerRef.current?.pauseVideo();
+        } catch {
+          // ignore
+        }
+      });
+      setHandler('previoustrack', () => prevTrack());
+      setHandler('nexttrack', () => nextTrack(true));
+      setHandler('seekbackward', (details) => {
+        const s = usePlayerStore.getState();
+        const offset = details.seekOffset || 10;
+        requestSeek(Math.max(0, s.currentTime - offset));
+      });
+      setHandler('seekforward', (details) => {
+        const s = usePlayerStore.getState();
+        const offset = details.seekOffset || 10;
+        const dur = s.duration || s.currentSong?.durationSec || 0;
+        requestSeek(Math.min(dur, s.currentTime + offset));
+      });
+      setHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          requestSeek(details.seekTime);
+        }
+      });
     } catch {
       // ignore
     }
-  }, [currentSong, setPlaying, prevTrack, nextTrack]);
+  }, [currentSong, isPlaying, setPlaying, prevTrack, nextTrack, requestSeek]);
+
+  // Keep Media Session position state in sync for lock screen scrubber
+  useEffect(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      typeof navigator.mediaSession.setPositionState !== 'function' ||
+      !currentSong
+    ) {
+      return;
+    }
+    const updatePosition = () => {
+      const s = usePlayerStore.getState();
+      const dur = s.duration || s.currentSong?.durationSec || 0;
+      if (dur > 0 && Number.isFinite(dur)) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: dur,
+            playbackRate: 1,
+            position: Math.min(Math.max(0, s.currentTime), dur),
+          });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    updatePosition();
+    const timer = window.setInterval(updatePosition, 2000);
+    return () => window.clearInterval(timer);
+  }, [currentSong?.videoId, isPlaying]);
+
+  // Screen Wake Lock while actively playing on mobile/PWA + clean background/foreground sync
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const acquireWakeLock = async () => {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (!nav.wakeLock || !usePlayerStore.getState().isPlaying || document.visibilityState !== 'visible') {
+        return;
+      }
+      try {
+        if (!wakeLockRef.current) {
+          wakeLockRef.current = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // browser denied wake lock (e.g., low battery mode)
+      }
+    };
+
+    const releaseWakeLock = async () => {
+      if (wakeLockRef.current) {
+        try {
+          await wakeLockRef.current.release();
+        } catch {
+          // ignore
+        }
+        wakeLockRef.current = null;
+      }
+    };
+
+    if (isPlaying && currentSong) {
+      void acquireWakeLock();
+    } else {
+      void releaseWakeLock();
+    }
+
+    const onVisibilityChange = () => {
+      const s = usePlayerStore.getState();
+      if (document.visibilityState === 'hidden') {
+        wasPlayingBeforeHideRef.current = s.isPlaying;
+        void releaseWakeLock();
+        // Sync current time so state is preserved if OS suspends tab
+        const cur = playerRef.current?.getCurrentTime?.();
+        const dur = playerRef.current?.getDuration?.();
+        if (typeof cur === 'number' && Number.isFinite(cur)) {
+          s.setProgress(cur, dur);
+        }
+      } else if (document.visibilityState === 'visible') {
+        // When returning from background, smoothly resume if mobile browser paused YouTube IFrame
+        if (wasPlayingBeforeHideRef.current && s.currentSong && playerRef.current) {
+          try {
+            const ytState = playerRef.current.getPlayerState?.();
+            if (ytState !== 1 && ytState !== 3) {
+              playerRef.current.playVideo();
+              s.setPlaying(true);
+            }
+          } catch {
+            // ignore
+          }
+          void acquireWakeLock();
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      void releaseWakeLock();
+    };
+  }, [isPlaying, currentSong?.videoId]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -410,27 +578,22 @@ export function YouTubePlayerHost() {
   const isLyricsCornerMode = fullScreenOpen && fullScreenTab === 'lyrics';
 
   const containerPositionClass = isTheaterMode
-    ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[76px] w-[min(92vw,760px)]'
+    ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)]'
     : isLyricsCornerMode
-      ? 'fixed z-[55] right-4 top-[72px] w-[224px] sm:w-[260px]'
-      : `fixed z-40 bottom-[134px] md:bottom-[96px] ${
-          queueOpen || lyricsOpen ? 'right-3 lg:right-[400px]' : 'right-3 md:right-5'
-        } w-[224px] sm:w-[272px] md:w-[300px]`;
+      ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[200px] sm:w-[256px]'
+      : `fixed z-40 bottom-[126px] md:bottom-[96px] ${
+          queueOpen || lyricsOpen ? 'right-2 lg:right-[400px]' : 'right-2 md:right-5'
+        } w-[200px] min-[380px]:w-[228px] sm:w-[272px] md:w-[300px]`;
 
   return (
     <div
-      className={`${containerPositionClass} transition-all duration-300 rounded-2xl bg-[#171020] border border-[#7C3AED]/30 shadow-[0_12px_40px_rgba(9,7,16,0.85)] overflow-hidden`}
+      className={`${containerPositionClass} transition-all duration-300 rounded-2xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden`}
     >
       {/* Compact Outer Header — Never overlays the YouTube video viewport */}
-      <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 bg-[#120C1B] border-b border-white/[0.06] text-[10px]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-block w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-          <span className="font-semibold text-[#F7F4FF] truncate">YouTube Player</span>
-          {smartShuffleActive && (
-            <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#7C3AED]/25 text-[#D8B4FE] text-[9px] font-semibold">
-              <Sparkles className="w-2.5 h-2.5" /> Smart
-            </span>
-          )}
+      <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 bg-[#100A19] text-[10px]">
+        <div className="flex items-center gap-1.5 min-w-0 leading-none">
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+          <span className="font-medium text-[#F7F4FF] truncate">YouTube</span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <a
@@ -438,15 +601,15 @@ export function YouTubePlayerHost() {
             target="_blank"
             rel="noopener noreferrer"
             title="Watch on YouTube"
-            className="px-1.5 py-0.5 rounded text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/5 inline-flex items-center gap-1 transition"
+            className="p-1 rounded text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/[0.06] inline-flex items-center gap-1 leading-none transition"
           >
-            <span className="hidden sm:inline">YouTube</span>
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3 h-3 shrink-0" />
           </a>
           <button
+            type="button"
             onClick={() => (fullScreenOpen ? closeFullScreen() : openFullScreen('player'))}
             title={fullScreenOpen ? 'Dock player' : 'Expand theater mode'}
-            className="p-1 rounded text-[#A196B5] hover:text-white hover:bg-white/5 transition"
+            className="p-1 rounded text-[#A196B5] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center transition"
           >
             {fullScreenOpen ? (
               <Minimize2 className="w-3 h-3" />

@@ -112,7 +112,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="fixed right-4 bottom-24 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+        className="fixed left-2 right-2 sm:left-auto sm:right-4 bottom-[132px] md:bottom-24 z-[100] flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
       >
         <AnimatePresence>
           {items.map((item) => (

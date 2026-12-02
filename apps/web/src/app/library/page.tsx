@@ -114,17 +114,17 @@ export default function LibraryPage() {
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF] tracking-tight">Library</h1>
             </div>
-            <form onSubmit={handleCreatePlaylist} className="flex items-center gap-2">
+            <form onSubmit={handleCreatePlaylist} className="flex items-center gap-2 w-full sm:w-auto min-w-0">
               <input
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="New playlist title..."
-                className="rounded-full bg-white/[0.045] focus:bg-white/[0.07] px-4 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/50 transition"
+                className="min-w-0 flex-1 sm:w-52 rounded-full bg-white/[0.045] focus:bg-white/[0.07] px-3.5 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/50 transition"
               />
               <button
                 type="submit"
-                className="px-4 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white inline-flex items-center gap-1.5 tunify-btn-glow transition"
+                className="px-3.5 sm:px-4 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white inline-flex items-center gap-1.5 shrink-0 tunify-btn-glow transition"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Create</span>

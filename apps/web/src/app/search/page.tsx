@@ -216,37 +216,39 @@ export default function SearchPage() {
           <p className="text-xs text-[#A196B5] mt-1">{labels.pressEnterHint}</p>
         </div>
 
-        {/* Manual Submit-Only Search Form */}
+        {/* Manual Submit-Only Search Form (adapts cleanly down to 300px) */}
         <form onSubmit={handleFormSubmit} className="relative space-y-2">
-          <div className="flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-white/[0.04] focus-within:bg-white/[0.06] focus-within:ring-1 focus-within:ring-[#A855F7]/50 focus-within:shadow-[0_0_32px_-12px_rgba(168,85,247,0.65)] transition">
-            <SearchIcon className="w-4 h-4 text-[#A855F7] shrink-0" />
-            <input
-              type="text"
-              value={input}
-              onFocus={() => setShowLocalSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowLocalSuggestions(false), 180)}
-              onChange={(e) => {
-                setInput(e.target.value);
-                if (validationHint) setValidationHint(null);
-              }}
-              placeholder={labels.searchPlaceholder}
-              className="flex-1 bg-transparent py-1.5 text-sm text-[#F7F4FF] placeholder:text-[#A196B5]/60 focus:outline-none min-w-0"
-              aria-label={labels.searchButton}
-            />
-            {input && (
-              <button
-                type="button"
-                onClick={handleClearInput}
-                aria-label="Clear search"
-                className="p-1.5 rounded-full text-[#A196B5] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          <div className="flex flex-col min-[380px]:flex-row min-[380px]:items-center gap-2 p-2 min-[380px]:px-4 min-[380px]:py-2 rounded-2xl bg-white/[0.04] focus-within:bg-white/[0.06] focus-within:ring-1 focus-within:ring-[#A855F7]/50 focus-within:shadow-[0_0_32px_-12px_rgba(168,85,247,0.65)] transition">
+            <div className="flex items-center gap-2 flex-1 min-w-0 px-1.5 min-[380px]:px-0">
+              <SearchIcon className="w-4 h-4 text-[#A855F7] shrink-0" />
+              <input
+                type="text"
+                value={input}
+                onFocus={() => setShowLocalSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowLocalSuggestions(false), 180)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  if (validationHint) setValidationHint(null);
+                }}
+                placeholder={labels.searchPlaceholder}
+                className="flex-1 bg-transparent py-1.5 text-sm text-[#F7F4FF] placeholder:text-[#A196B5]/60 focus:outline-none min-w-0"
+                aria-label={labels.searchButton}
+              />
+              {input && (
+                <button
+                  type="button"
+                  onClick={handleClearInput}
+                  aria-label="Clear search"
+                  className="p-1.5 rounded-full text-[#A196B5] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
             <button
               type="submit"
               disabled={isFetching || normalizeSearchInput(input).length < 2}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold leading-none text-[#F7F4FF] transition shrink-0 tunify-btn-glow"
+              className="w-full min-[380px]:w-auto justify-center inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold leading-none text-[#F7F4FF] transition shrink-0 tunify-btn-glow"
             >
               {isFetching ? (
                 <>

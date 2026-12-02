@@ -33,49 +33,51 @@ export function QueueDrawer() {
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 380, opacity: 0 }}
           transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-          className="fixed top-0 right-0 bottom-[58px] md:bottom-[84px] z-40 w-full sm:w-96 bg-[#171020]/98 border-l border-white/[0.08] backdrop-blur-2xl flex flex-col"
+          className="fixed top-0 right-0 bottom-[58px] md:bottom-[84px] z-40 w-full sm:w-96 bg-[#140E20]/98 backdrop-blur-2xl flex flex-col shadow-2xl"
         >
-          <div className="p-4 border-b border-white/[0.07] flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                Play Queue
+          <div className="p-3.5 sm:p-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#F7F4FF] flex items-center gap-2">
+                <span>Play Queue</span>
                 {smartShuffleActive && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#7C3AED]/25 text-[#D8B4FE] text-[10px] font-semibold inline-flex items-center gap-1">
-                    <Sparkles className="w-2.5 h-2.5" /> {smartShuffleMode.replace(/_/g, ' ')}
+                  <span className="px-2 py-0.5 rounded-full bg-[#7C3AED]/25 text-[#D8B4FE] text-[10px] font-medium truncate">
+                    {smartShuffleMode.replace(/_/g, ' ')}
                   </span>
                 )}
               </h2>
               <p className="text-[11px] text-[#A196B5]">{queue.length} songs in session</p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 shrink-0">
               {upcoming.length > 0 && (
                 <button
+                  type="button"
                   onClick={clearUpcomingQueue}
-                  className="px-2.5 py-1 rounded-lg text-[11px] text-[#A196B5] hover:text-rose-400 hover:bg-white/5 transition"
+                  className="px-2.5 py-1 rounded-lg text-[11px] text-[#A196B5] hover:text-rose-400 hover:bg-white/[0.05] transition"
                 >
                   Clear
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => toggleQueueOpen(false)}
-                className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5"
+                className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/[0.05] inline-flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-4 pb-4 space-y-5">
             {currentSong && (
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-[#A196B5] mb-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A196B5] mb-2">
                   Now Playing
                 </p>
-                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/30">
+                <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#7C3AED]/18">
                   <img
                     src={currentSong.thumbnailUrl}
                     alt={currentSong.title}
-                    className="w-11 h-11 rounded-lg object-cover shrink-0"
+                    className="w-10 h-10 rounded-lg object-cover shrink-0"
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-[#F7F4FF] truncate">
@@ -83,7 +85,7 @@ export function QueueDrawer() {
                     </p>
                     <p className="text-[11px] text-[#D8B4FE] truncate">{currentSong.artist}</p>
                   </div>
-                  <span className="text-[11px] tabular-nums text-[#A196B5]">
+                  <span className="hidden min-[340px]:inline text-[11px] tabular-nums text-[#A196B5] shrink-0">
                     {formatDuration(currentSong.durationSec)}
                   </span>
                 </div>

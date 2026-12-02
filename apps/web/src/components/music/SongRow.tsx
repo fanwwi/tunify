@@ -86,14 +86,14 @@ export function SongRow({
     <>
       <div
         onClick={handlePlay}
-        className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition ${
+        className={`group flex items-center gap-2 min-[360px]:gap-3 px-2 min-[360px]:px-3 py-2 min-[360px]:py-2.5 rounded-xl cursor-pointer transition min-w-0 ${
           isCurrent
             ? 'bg-[#7C3AED]/18 shadow-[0_0_24px_-10px_rgba(168,85,247,0.7)]'
             : 'hover:bg-white/[0.045]'
         }`}
       >
         {typeof index === 'number' && (
-          <div className="w-6 text-center text-xs tabular-nums text-[#A196B5] shrink-0 flex items-center justify-center">
+          <div className="hidden min-[360px]:flex w-5 text-center text-xs tabular-nums text-[#A196B5] shrink-0 items-center justify-center">
             <span className="group-hover:hidden leading-none">{index + 1}</span>
             <span className="hidden group-hover:inline-flex items-center justify-center text-[#D8B4FE]">
               {isCurrent && isPlaying ? (
@@ -105,7 +105,7 @@ export function SongRow({
           </div>
         )}
 
-        <div className="relative w-12 h-9 rounded-lg overflow-hidden shrink-0 bg-[#0D0916]">
+        <div className="relative w-10 h-8 min-[360px]:w-12 min-[360px]:h-9 rounded-lg overflow-hidden shrink-0 bg-[#0D0916]">
           <img
             src={song.thumbnailUrl}
             alt={song.title}
@@ -213,7 +213,7 @@ export function SongRow({
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
-          <span className="text-xs tabular-nums text-[#A196B5] w-11 text-right leading-none">
+          <span className="hidden min-[380px]:inline text-xs tabular-nums text-[#A196B5] w-10 text-right leading-none">
             {song.durationSec > 0 ? formatDuration(song.durationSec) : '--:--'}
           </span>
         </div>

@@ -203,22 +203,22 @@ export function PlayerBar() {
         )}
       </AnimatePresence>
 
-      {/* MOBILE COMPACT FLOATING MINI-PLAYER (< md) */}
-      <div className="md:hidden fixed left-2 right-2 bottom-[calc(62px+env(safe-area-inset-bottom))] z-40">
+      {/* MOBILE COMPACT FLOATING MINI-PLAYER (< md, fits cleanly at 300px) */}
+      <div className="md:hidden fixed left-2 right-2 bottom-[calc(60px+env(safe-area-inset-bottom))] z-40">
         <div
           onClick={() => openFullScreen('player')}
-          className="relative rounded-2xl bg-[#171020]/95 border border-white/10 backdrop-blur-2xl shadow-2xl shadow-black/70 overflow-hidden cursor-pointer active:scale-[0.99] transition"
+          className="relative rounded-2xl bg-[#140E20]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(9,7,16,0.9)] overflow-hidden cursor-pointer active:scale-[0.99] transition"
         >
           <div className="h-[2.5px] w-full bg-white/10">
             <div
-              className="h-full bg-[#7C3AED] transition-all duration-150"
+              className="h-full bg-[#A855F7] transition-all duration-150"
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          <div className="px-2.5 py-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-white/10">
+          <div className="px-2 min-[360px]:px-2.5 py-1.5 min-[360px]:py-2 flex items-center justify-between gap-1.5 min-[360px]:gap-2">
+            <div className="flex items-center gap-2 min-[360px]:gap-2.5 min-w-0 flex-1">
+              <div className="relative w-9 h-9 min-[360px]:w-11 min-[360px]:h-11 rounded-xl overflow-hidden shrink-0">
                 <img
                   src={currentSong.thumbnailUrl}
                   alt={currentSong.title}
@@ -231,32 +231,34 @@ export function PlayerBar() {
                 </p>
                 <p className="text-[11px] text-[#A196B5] truncate mt-0.5">
                   {currentSong.artist}
-                  {smartShuffleActive ? ' • Smart Shuffle' : ''}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
               <button
+                type="button"
                 onClick={() => openFullScreen('lyrics')}
                 aria-label="Open lyrics"
-                className="w-9 h-9 rounded-full flex items-center justify-center text-[#A196B5] hover:text-[#A855F7]"
+                className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center text-[#A196B5] hover:text-[#A855F7]"
               >
                 <Mic2 className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={handleLike}
                 aria-label={isLiked ? 'Remove from favorites' : 'Add to favorites'}
-                className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                className={`w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center ${
                   isLiked ? 'text-[#A855F7]' : 'text-[#A196B5]'
                 }`}
               >
                 <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
               </button>
               <button
+                type="button"
                 onClick={togglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-10 h-10 rounded-full bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center"
+                className="w-9 h-9 min-[360px]:w-10 min-[360px]:h-10 rounded-full bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center tunify-btn-glow"
               >
                 {isBuffering ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

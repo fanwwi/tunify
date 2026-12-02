@@ -73,7 +73,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#090710] flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+    <div className="relative min-h-screen bg-[#090710] flex items-center justify-center p-2.5 min-[360px]:p-4 sm:p-6 overflow-hidden">
       <div
         className="pointer-events-none fixed inset-0"
         style={{
@@ -81,7 +81,7 @@ export default function RegisterPage() {
             'radial-gradient(600px circle at 50% 0%, rgba(124, 58, 237, 0.16), transparent 70%)',
         }}
       />
-      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#140E1F]/90 backdrop-blur-2xl p-7 sm:p-9 tunify-glow-soft">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#140E1F]/90 backdrop-blur-2xl p-5 min-[360px]:p-7 sm:p-9 tunify-glow-soft">
         <Link href="/" className="flex justify-center mb-6">
           <TunifyWordmark size="md" />
         </Link>

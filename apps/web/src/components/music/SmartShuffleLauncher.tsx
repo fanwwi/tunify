@@ -41,7 +41,7 @@ export function SmartShuffleLauncher({ compact = false }: { compact?: boolean })
   return (
     <section
       className={`relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#23123A]/90 via-[#150E22]/90 to-[#100A19]/90 tunify-glow-soft ${
-        compact ? 'p-5 md:p-6' : 'p-6 md:p-8'
+        compact ? 'p-4 min-[360px]:p-5 md:p-6' : 'p-4 min-[360px]:p-6 md:p-8'
       }`}
     >
       {/* Ambient Neon Glow */}

@@ -462,6 +462,8 @@ export const usePlayerStore = create<PlayerState>()(
         currentSong: state.currentSong,
         queue: state.queue.slice(0, 40),
         queueIndex: state.queueIndex,
+        currentTime: state.currentTime,
+        duration: state.duration,
         recentSongs: state.recentSongs.slice(0, 20),
         volume: state.volume,
         muted: state.muted,

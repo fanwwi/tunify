@@ -160,21 +160,21 @@ export default function PlaylistDetailPage() {
         <p className="text-xs text-[#A196B5] py-12 text-center">Playlist not found.</p>
       ) : (
         <div className="space-y-6">
-          <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#150E22] to-[#0E0917] p-6 sm:p-8 flex flex-col sm:flex-row gap-6 items-start sm:items-end justify-between tunify-glow-soft">
-            <div className="flex items-center gap-5">
-              <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center shrink-0">
+          <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#150E22] to-[#0E0917] p-4 min-[360px]:p-6 sm:p-8 flex flex-col sm:flex-row gap-4 sm:gap-6 items-start sm:items-end justify-between tunify-glow-soft">
+            <div className="flex items-center gap-3.5 sm:gap-5 min-w-0 w-full sm:w-auto">
+              <div className="w-16 h-16 min-[380px]:w-24 min-[380px]:h-24 sm:w-32 sm:h-32 rounded-2xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center shrink-0">
                 {playlist.coverUrl ? (
                   <img src={playlist.coverUrl} alt={playlist.title} className="w-full h-full object-cover" />
                 ) : (
-                  <ListMusic className="w-10 h-10 text-[#A855F7]" />
+                  <ListMusic className="w-8 h-8 sm:w-10 sm:h-10 text-[#A855F7]" />
                 )}
               </div>
-              <div className="space-y-1.5">
-                <p className="text-xs text-[#D8B4FE]/80">
+              <div className="space-y-1 min-w-0 flex-1">
+                <p className="text-[11px] sm:text-xs text-[#D8B4FE]/80 truncate">
                   {playlist.isPublic ? 'Public Playlist' : 'Private Playlist'}
                   {playlist.isCollaborative ? ' · Collaborative' : ''}
                 </p>
-                <h1 className="text-2xl sm:text-4xl font-bold text-[#F7F4FF] tracking-tight">
+                <h1 className="text-xl min-[380px]:text-2xl sm:text-4xl font-bold text-[#F7F4FF] tracking-tight break-words">
                   {playlist.title}
                 </h1>
                 <p className="text-xs text-[#A196B5]">
@@ -254,21 +254,21 @@ export default function PlaylistDetailPage() {
           {playlist.canEditTracks && (
             <div className="rounded-3xl bg-white/[0.025] p-5 space-y-4">
               <h2 className="text-sm font-semibold text-[#F7F4FF]">Add Songs</h2>
-              <form onSubmit={handleSearchToAdd} className="flex gap-2">
-                <div className="flex-1 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.04] focus-within:ring-1 focus-within:ring-[#A855F7]/50 transition">
+              <form onSubmit={handleSearchToAdd} className="flex flex-col min-[360px]:flex-row gap-2">
+                <div className="flex-1 min-w-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-white/[0.04] focus-within:ring-1 focus-within:ring-[#A855F7]/50 transition">
                   <Search className="w-4 h-4 text-[#A855F7] shrink-0" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search a song or artist to add..."
-                    className="flex-1 bg-transparent text-xs text-[#F7F4FF] focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent text-xs text-[#F7F4FF] focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={searching}
-                  className="px-5 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white tunify-btn-glow transition"
+                  className="px-5 py-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white tunify-btn-glow transition shrink-0"
                 >
                   {searching ? 'Searching...' : 'Search'}
                 </button>

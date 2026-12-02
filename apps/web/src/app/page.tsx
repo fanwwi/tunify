@@ -21,13 +21,14 @@ export default function LandingPage() {
         style={{ background: 'radial-gradient(circle, #A855F7 0%, transparent 70%)' }}
       />
 
-      <header className="relative z-10 max-w-5xl w-full mx-auto px-6 py-7 flex items-center justify-between">
-        <TunifyWordmark size="md" />
-        <div className="flex items-center gap-3">
+      <header className="relative z-10 max-w-5xl w-full mx-auto px-3 min-[360px]:px-6 py-5 sm:py-7 flex items-center justify-between gap-2">
+        <TunifyWordmark size="sm" className="sm:hidden" />
+        <TunifyWordmark size="md" className="hidden sm:inline-flex" />
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {user ? (
             <Link
               href="/home"
-              className="px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white transition tunify-btn-glow inline-flex items-center"
+              className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white transition tunify-btn-glow inline-flex items-center whitespace-nowrap"
             >
               Open TUNIFY
             </Link>
@@ -35,13 +36,13 @@ export default function LandingPage() {
             <>
               <Link
                 href="/login"
-                className="px-4 py-2 rounded-full text-xs font-medium leading-none text-[#D8B4FE] hover:text-white transition inline-flex items-center"
+                className="px-3 sm:px-4 py-2 rounded-full text-xs font-medium leading-none text-[#D8B4FE] hover:text-white transition inline-flex items-center whitespace-nowrap"
               >
                 Sign In
               </Link>
               <Link
                 href="/register"
-                className="px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white transition tunify-btn-glow inline-flex items-center"
+                className="px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white transition tunify-btn-glow inline-flex items-center whitespace-nowrap"
               >
                 Get Started
               </Link>
@@ -50,12 +51,12 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-5xl w-full mx-auto px-6 flex-1 flex flex-col justify-center py-16 space-y-20">
-        <section className="text-center max-w-3xl mx-auto space-y-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#D8B4FE]/75">
+      <main className="relative z-10 max-w-5xl w-full mx-auto px-3.5 min-[360px]:px-6 flex-1 flex flex-col justify-center py-10 sm:py-16 space-y-14 sm:space-y-20">
+        <section className="text-center max-w-3xl mx-auto space-y-5 sm:space-y-6">
+          <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-[#D8B4FE]/75">
             Global Music Discovery
           </p>
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.08]">
+          <h1 className="text-3xl min-[360px]:text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.1] break-words">
             Music shaped by{' '}
             <span className="bg-gradient-to-r from-[#A855F7] via-[#D8B4FE] to-[#7C3AED] bg-clip-text text-transparent">
               your frequency
