@@ -4,8 +4,11 @@ dist/
 build/
 coverage/
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+apps/**/.env
+apps/**/.env.*
+!apps/**/.env.example
 apps/api/uploads/
 apps/api/.pgdata/
 *.log

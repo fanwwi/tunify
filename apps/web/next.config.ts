@@ -9,8 +9,12 @@ const nextConfig: NextConfig = {
     ],
   },
   async rewrites() {
-    const apiBase = process.env.INTERNAL_API_URL || 'http://localhost:4000';
+    const apiBase = (process.env.INTERNAL_API_URL || 'http://localhost:4000').replace(/\/$/, '');
     return [
+      {
+        source: '/api/:path*',
+        destination: `${apiBase}/api/:path*`,
+      },
       {
         source: '/uploads/:path*',
         destination: `${apiBase}/uploads/:path*`,
