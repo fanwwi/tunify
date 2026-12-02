@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { YouTubeService } from '../youtube/youtube.service';
+import {
+  DISCOVERY_CATEGORY_TTL_SEC,
+  POPULAR_CACHE_TTL_SEC,
+  YouTubeService,
+} from '../youtube/youtube.service';
 import { CacheService } from '../../cache/cache.service';
+import { CACHE_PREFIX, CACHE_TTL } from '../../cache/cache.constants';
 import {
   DISCOVERY_CATEGORIES,
   DISCOVERY_GROUPS,
@@ -8,7 +13,9 @@ import {
   POPULAR_CHARTS,
   findDiscoveryCategory,
 } from './discovery-categories';
-import { YouTubeArtistSummary, YouTubeMusicItem } from '../youtube/youtube.types';
+import { YouTubeArtistSummary, YouTubeErrorCode, YouTubeMusicItem } from '../youtube/youtube.types';
+
+const HOME_FEED_TTL_SEC = CACHE_TTL.DISCOVERY_HOME; // 6 hours (within 6-12h policy)
 
 @Injectable()
 export class DiscoveryService {
@@ -30,14 +37,13 @@ export class DiscoveryService {
 
   /**
    * Lazily fetch a single discovery category on demand.
-   * Uses low-cost mostPopular (1 unit) where supported, or transient-cached search (45m TTL).
+   * Cached for 8 hours so switching pages or revisiting categories costs 0 YouTube quota.
    */
   async getCategoryItems(slug: string, pageToken?: string, limit = 16) {
     const category = findDiscoveryCategory(slug);
     if (!category) {
       throw new NotFoundException(`Discovery category "${slug}" not found`);
     }
-
     return this.fetchCategory(category, pageToken, limit);
   }
 
@@ -53,19 +59,23 @@ export class DiscoveryService {
         categoryHint: category.slug,
       });
 
+      const items = popular.items.map((item) => ({
+        ...item,
+        genre: item.genre || category.genre,
+        category: category.slug,
+      }));
+
       return {
         category,
-        items: popular.items.map((item) => ({
-          ...item,
-          genre: item.genre || category.genre,
-          category: category.slug,
-        })),
+        items,
         nextPageToken: popular.nextPageToken,
         updatedAt: popular.updatedAt,
         sourceType: popular.sourceType,
         cached: popular.cached,
+        staleFallback: popular.staleFallback,
         apiConfigured: popular.apiConfigured,
         quotaExceeded: popular.quotaExceeded,
+        errorCode: popular.errorCode,
         warning: popular.warning,
       };
     }
@@ -79,7 +89,8 @@ export class DiscoveryService {
       order: category.order || 'relevance',
       genreHint: category.genre,
       categoryHint: category.slug,
-      cacheTtlSec: 45 * 60, // 45 min transient cache
+      cacheTtlSec: DISCOVERY_CATEGORY_TTL_SEC, // 8 hours (6-12h policy)
+      cacheNamespace: 'discovery',
     });
 
     return {
@@ -89,15 +100,17 @@ export class DiscoveryService {
       updatedAt: search.fetchedAt,
       sourceType: 'youtube_discovery_search' as const,
       cached: search.cached,
+      staleFallback: search.staleFallback,
       apiConfigured: search.apiConfigured,
       quotaExceeded: search.quotaExceeded,
+      errorCode: search.errorCode,
       warning: search.warning,
     };
   }
 
   /**
-   * Popular & Trending endpoint supporting Worldwide, Trending Today, KG, KZ, UZ, RU, US, KR, and By Genre.
-   * Never fabricates views, rankings, or chart positions. Always includes real updatedAt.
+   * Popular & Trending endpoint cached for 8 hours per region/genre.
+   * Uses 1-unit videos.list(mostPopular) first; never fabricates views or rankings.
    */
   async getPopular(params: { chart?: string; genre?: string; pageToken?: string; limit?: number }) {
     const limit = Math.min(25, Math.max(8, params.limit || 20));
@@ -119,8 +132,10 @@ export class DiscoveryService {
           updatedAt: res.updatedAt,
           sourceType: res.sourceType,
           cached: res.cached,
+          staleFallback: res.staleFallback,
           apiConfigured: res.apiConfigured,
           quotaExceeded: res.quotaExceeded,
+          errorCode: res.errorCode,
           warning: res.warning,
         };
       }
@@ -129,7 +144,7 @@ export class DiscoveryService {
         maxResults: limit,
         pageToken: params.pageToken,
         genreHint: params.genre,
-        cacheTtlSec: 60 * 60,
+        cacheTtlSec: POPULAR_CACHE_TTL_SEC, // 8 hours
       });
       return {
         id: `genre:${params.genre}`,
@@ -140,8 +155,10 @@ export class DiscoveryService {
         updatedAt: res.fetchedAt,
         sourceType: 'youtube_regional_discovery' as const,
         cached: res.cached,
+        staleFallback: res.staleFallback,
         apiConfigured: res.apiConfigured,
         quotaExceeded: res.quotaExceeded,
+        errorCode: res.errorCode,
         warning: res.warning,
       };
     }
@@ -168,20 +185,28 @@ export class DiscoveryService {
       updatedAt: popular.updatedAt,
       sourceType: popular.sourceType,
       cached: popular.cached,
+      staleFallback: popular.staleFallback,
       apiConfigured: popular.apiConfigured,
       quotaExceeded: popular.quotaExceeded,
+      errorCode: popular.errorCode,
       warning: popular.warning,
     };
   }
 
   /**
-   * Quota-efficient Home Discovery Feed:
-   * Uses ultra-cheap videos.list(mostPopular) (1 unit each) + cached regional categories
-   * so opening the home page NEVER triggers dozens of expensive searches!
+   * Ultra-Quota-Efficient Home Discovery Feed:
+   * - Cached for 6 hours across ALL users.
+   * - Relies primarily on 1-unit videos.list(mostPopular) calls (US, KZ, GB, TR = 4 units total!)
+   * - At most ONE 8h-cached regional search for Kyrgyz Music (0 units on all subsequent opens for 8 hours).
+   * - Never loads all 48 categories on page open.
    */
   async getHomeFeed() {
-    const cacheKey = 'discovery:home:v5';
-    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    const cacheKey = `${CACHE_PREFIX.DISCOVERY}home:v5_1`;
+    const staleKey = `${CACHE_PREFIX.STALE}discovery:home:v5_1`;
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
+      namespace: 'discovery',
+      apiCallsSavedOnHit: 5,
+    });
     if (cached) {
       return { ...cached, cached: true };
     }
@@ -189,39 +214,82 @@ export class DiscoveryService {
     const apiConfigured = this.youtube.isConfigured();
     const quota = await this.youtube.getQuotaStatus();
 
-    // Only execute lightweight queries when API key is configured
-    const [globalTrending, kazakhPopular, kyrgyzMusic, centralAsia, newReleases] =
+    const [globalTrending, kazakhPopular, turkishPopular, newReleases, kyrgyzMusic] =
       apiConfigured
         ? await Promise.all([
             this.youtube.getMostPopularMusic({
               regionCode: 'US',
               maxResults: 12,
               categoryHint: 'global-trending',
+              allowSearchFallback: false,
             }),
             this.youtube.getMostPopularMusic({
               regionCode: 'KZ',
-              maxResults: 10,
-              fallbackQuery: 'қазақша хит әндер клип kazakh pop',
-              fallbackLanguage: 'kk',
+              maxResults: 12,
               categoryHint: 'kazakh-pop',
+              allowSearchFallback: false,
             }),
-            this.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 10),
-            this.fetchCategory(findDiscoveryCategory('central-asian-trending')!, undefined, 10),
+            this.youtube.getMostPopularMusic({
+              regionCode: 'TR',
+              maxResults: 10,
+              categoryHint: 'turkish-music',
+              allowSearchFallback: false,
+            }),
             this.youtube.getMostPopularMusic({
               regionCode: 'GB',
               maxResults: 10,
               categoryHint: 'new-releases',
+              allowSearchFallback: false,
             }),
+            // Single 8h-cached Kyrgyz category fetch (0 units if already cached or quota limit reached)
+            this.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 10),
           ])
         : [null, null, null, null, null];
 
-    // Extract unique Popular Artists from the loaded music items (0 extra quota!)
+    // Compose Central Asian Discoveries cleanly from cached regional charts (0 extra search.list calls!)
+    const centralAsianItems: YouTubeMusicItem[] = [];
+    const seenCA = new Set<string>();
+    const caSources = [
+      ...(kyrgyzMusic?.items || []).slice(0, 4),
+      ...(kazakhPopular?.items || []).slice(0, 4),
+      ...(turkishPopular?.items || []).slice(0, 4),
+    ];
+    for (const item of caSources) {
+      if (!seenCA.has(item.videoId)) {
+        seenCA.add(item.videoId);
+        centralAsianItems.push(item);
+      }
+    }
+
     const allItems: YouTubeMusicItem[] = [
       ...(globalTrending?.items || []),
       ...(kyrgyzMusic?.items || []),
       ...(kazakhPopular?.items || []),
-      ...(centralAsia?.items || []),
+      ...centralAsianItems,
+      ...(newReleases?.items || []),
     ];
+
+    // If quota is exhausted and live fetch returned nothing, return 24h stale home snapshot if available!
+    const quotaHit =
+      quota.quotaExhaustedToday ||
+      Boolean(globalTrending?.quotaExceeded) ||
+      Boolean(kyrgyzMusic?.quotaExceeded);
+
+    if (allItems.length === 0 && quotaHit) {
+      const stale = await this.cache.get<Record<string, unknown>>(staleKey);
+      if (stale) {
+        return {
+          ...stale,
+          cached: true,
+          staleFallback: true,
+          quotaExceeded: true,
+          errorCode: 'QUOTA_EXCEEDED' as YouTubeErrorCode,
+          warning:
+            'YouTube API daily quota reached (QUOTA_EXCEEDED). Displaying cached music discovery.',
+        };
+      }
+    }
+
     const artistMap = new Map<string, YouTubeArtistSummary>();
     for (const item of allItems) {
       if (item.channelId && !artistMap.has(item.channelId)) {
@@ -236,18 +304,28 @@ export class DiscoveryService {
       if (artistMap.size >= 12) break;
     }
 
+    const errorCode: YouTubeErrorCode = !apiConfigured
+      ? 'API_NOT_CONFIGURED'
+      : quotaHit
+        ? 'QUOTA_EXCEEDED'
+        : null;
+
     const payload = {
       apiConfigured,
+      quotaExceeded: quotaHit,
+      errorCode,
       quota,
       updatedAt: new Date().toISOString(),
       warning: !apiConfigured
-        ? 'YouTube Data API v3 is not configured yet. Add YOUTUBE_API_KEY to apps/api/.env to populate live global & regional music.'
-        : globalTrending?.warning || kyrgyzMusic?.warning || undefined,
+        ? 'YouTube Data API v3 is not configured yet. Add YOUTUBE_API_KEY to apps/api/.env.'
+        : quotaHit
+          ? 'YouTube API daily quota limit reached (QUOTA_EXCEEDED). Showing cached discovery results.'
+          : globalTrending?.warning || kyrgyzMusic?.warning || undefined,
       sections: {
         globalTrending: globalTrending?.items || [],
         kyrgyzMusic: kyrgyzMusic?.items || [],
         kazakhMusic: kazakhPopular?.items || [],
-        centralAsianDiscoveries: centralAsia?.items || [],
+        centralAsianDiscoveries: centralAsianItems,
         newReleases: newReleases?.items || [],
         popularArtists: Array.from(artistMap.values()),
       },
@@ -271,7 +349,8 @@ export class DiscoveryService {
     };
 
     if (apiConfigured && allItems.length > 0) {
-      await this.cache.set(cacheKey, payload, 30 * 60); // 30m transient cache
+      await this.cache.set(cacheKey, payload, HOME_FEED_TTL_SEC, 'discovery');
+      await this.cache.set(staleKey, payload, CACHE_TTL.STALE_FALLBACK, 'discovery');
     }
 
     return { ...payload, cached: false };

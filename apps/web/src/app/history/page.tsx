@@ -17,17 +17,18 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'rec
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { SongRow } from '@/components/music/SongRow';
+import { ErrorState } from '@/components/ui/StateViews';
 import { useToast } from '@/components/providers/ToastProvider';
 import { apiFetch } from '@/lib/api';
 import type { TasteProfileData, YouTubeSong } from '@/types';
 
 export default function TasteAndHistoryPage() {
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  const { data: taste } = useQuery({
+  const { data: taste, isError: tasteError, error: tasteErrObj, refetch: refetchTaste } = useQuery({
     queryKey: ['taste-profile'],
     queryFn: () => apiFetch<TasteProfileData>('/taste/profile'),
   });
@@ -46,8 +47,8 @@ export default function TasteAndHistoryPage() {
       queryClient.invalidateQueries({ queryKey: ['playback-recent'] });
       toast('History and Taste Profile reset cleanly', 'success');
       setConfirmReset(false);
-    } catch {
-      toast('Failed to reset personal data', 'error');
+    } catch (err) {
+      notifyError(err, 'settings');
     } finally {
       setResetting(false);
     }
@@ -57,40 +58,42 @@ export default function TasteAndHistoryPage() {
     <AppShell>
       <RequireAuth>
         <div className="space-y-6">
+          {tasteError && (
+            <ErrorState error={tasteErrObj} context="music" onRetry={() => refetchTaste()} />
+          )}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A855F7] uppercase tracking-widest">
-                <BarChart3 className="w-3.5 h-3.5" /> Personal Taste Profile
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] mt-1">
-                Music Taste &amp; Listening Trends
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF] tracking-tight">
+                Taste &amp; History
               </h1>
-              <p className="text-xs text-[#A196B5] mt-1 inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#A855F7]" />
-                {taste?.dataNotice ||
-                  'Calculated strictly from your TUNIFY interactions — never YouTube views.'}
+              <p className="text-xs text-[#A196B5] mt-1">
+                {taste?.dataNotice || 'Calculated from your TUNIFY listening interactions.'}
               </p>
             </div>
 
             {!confirmReset ? (
               <button
+                type="button"
                 onClick={() => setConfirmReset(true)}
-                className="px-4 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 inline-flex items-center gap-1.5 transition shrink-0"
+                className="px-4 py-2.5 rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-xs font-medium leading-none text-rose-300 inline-flex items-center gap-2 transition shrink-0"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Reset History &amp; Taste Data
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Reset Data</span>
               </button>
             ) : (
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={handleReset}
                   disabled={resetting}
-                  className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white"
+                  className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-xs font-semibold leading-none text-white"
                 >
-                  {resetting ? 'Clearing...' : 'Confirm Clear All'}
+                  {resetting ? 'Clearing...' : 'Confirm Clear'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => setConfirmReset(false)}
-                  className="px-3 py-2 rounded-full bg-white/10 text-xs text-[#F7F4FF]"
+                  className="px-3.5 py-2 rounded-full bg-white/[0.07] text-xs leading-none text-[#F7F4FF]"
                 >
                   Cancel
                 </button>
@@ -101,26 +104,26 @@ export default function TasteAndHistoryPage() {
           {/* Summary KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             {[
-              { label: 'TUNIFY Plays', value: taste?.summary.totalPlays ?? 0 },
+              { label: 'Plays', value: taste?.summary.totalPlays ?? 0 },
               { label: 'Replays', value: taste?.summary.totalReplays ?? 0 },
               { label: 'Unique Artists', value: taste?.summary.uniqueArtists ?? 0 },
-              { label: 'Completion Rate', value: `${taste?.summary.completionRate ?? 100}%` },
+              { label: 'Completion', value: `${taste?.summary.completionRate ?? 100}%` },
               { label: 'Listening Time', value: `${taste?.summary.totalListeningMinutes ?? 0}m` },
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="rounded-2xl bg-[#171020] border border-white/[0.07] p-4"
+                className="rounded-2xl bg-white/[0.025] p-4"
               >
                 <p className="text-[11px] text-[#A196B5]">{stat.label}</p>
-                <p className="text-2xl font-black text-[#F7F4FF] mt-1">{stat.value}</p>
+                <p className="text-2xl font-bold text-[#F7F4FF] mt-1">{stat.value}</p>
               </div>
             ))}
           </div>
 
           {/* Listening Trends Chart */}
-          <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-5">
-            <h2 className="text-sm font-bold text-[#F7F4FF] mb-4">
-              14-Day Listening Trends (TUNIFY Activity)
+          <div className="rounded-3xl bg-white/[0.025] p-5">
+            <h2 className="text-sm font-semibold text-[#F7F4FF] mb-4">
+              14-Day Listening Trends
             </h2>
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -156,10 +159,8 @@ export default function TasteAndHistoryPage() {
 
           {/* Top Genres, Countries & Languages */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#A855F7]" /> Top Genres
-              </h2>
+            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#F7F4FF]">Top Genres</h2>
               {taste?.topGenres?.length ? (
                 <div className="space-y-2.5">
                   {taste.topGenres.slice(0, 6).map((g) => (
@@ -182,10 +183,8 @@ export default function TasteAndHistoryPage() {
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                <Globe2 className="w-4 h-4 text-[#A855F7]" /> Favorite Countries
-              </h2>
+            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#F7F4FF]">Favorite Countries</h2>
               {taste?.favoriteCountries?.length ? (
                 <div className="space-y-2">
                   {taste.favoriteCountries.slice(0, 6).map((c) => (
@@ -202,10 +201,8 @@ export default function TasteAndHistoryPage() {
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                <Languages className="w-4 h-4 text-[#A855F7]" /> Favorite Languages
-              </h2>
+            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#F7F4FF]">Favorite Languages</h2>
               {taste?.favoriteLanguages?.length ? (
                 <div className="space-y-2">
                   {taste.favoriteLanguages.slice(0, 6).map((l) => (
@@ -225,29 +222,27 @@ export default function TasteAndHistoryPage() {
 
           {/* Favorite Artists & Recently Discovered Artists */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#A855F7]" /> Favorite Artists
-              </h2>
+            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#F7F4FF]">Favorite Artists</h2>
               {taste?.favoriteArtists?.length ? (
                 <div className="space-y-2">
                   {taste.favoriteArtists.slice(0, 8).map((a) => (
                     <div
                       key={a.name}
-                      className="flex items-center justify-between text-xs py-1.5 border-b border-white/[0.05] last:border-0"
+                      className="flex items-center justify-between text-xs py-1.5"
                     >
                       {a.channelId ? (
                         <Link
                           href={`/channel/${a.channelId}?name=${encodeURIComponent(a.name)}`}
-                          className="font-semibold text-[#F7F4FF] hover:text-[#D8B4FE]"
+                          className="font-medium text-[#F7F4FF] hover:text-[#D8B4FE]"
                         >
                           {a.name}
                         </Link>
                       ) : (
-                        <span className="font-semibold text-[#F7F4FF]">{a.name}</span>
+                        <span className="font-medium text-[#F7F4FF]">{a.name}</span>
                       )}
                       <span className="text-[#A196B5]">
-                        {a.plays} plays • {a.likes} likes
+                        {a.plays} plays · {a.likes} likes
                       </span>
                     </div>
                   ))}
@@ -257,20 +252,18 @@ export default function TasteAndHistoryPage() {
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
-                <Music2 className="w-4 h-4 text-[#A855F7]" /> Recently Discovered Artists
-              </h2>
+            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#F7F4FF]">Recently Discovered</h2>
               {taste?.recentlyDiscoveredArtists?.length ? (
                 <div className="space-y-2">
                   {taste.recentlyDiscoveredArtists.map((a) => (
                     <div
                       key={a.name}
-                      className="flex items-center justify-between text-xs py-1.5 border-b border-white/[0.05] last:border-0"
+                      className="flex items-center justify-between text-xs py-1.5"
                     >
-                      <span className="font-semibold text-[#F7F4FF]">{a.name}</span>
+                      <span className="font-medium text-[#F7F4FF]">{a.name}</span>
                       <span className="text-[11px] text-[#A196B5]">
-                        Discovered {new Date(a.discoveredAt).toLocaleDateString()}
+                        {new Date(a.discoveredAt).toLocaleDateString()}
                       </span>
                     </div>
                   ))}
@@ -281,9 +274,9 @@ export default function TasteAndHistoryPage() {
             </div>
           </div>
 
-          {/* Most Played Songs & Recently Played */}
-          <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[#F7F4FF]">Recently Played</h2>
+          {/* Recently Played */}
+          <div className="rounded-3xl bg-white/[0.025] p-4 sm:p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-[#F7F4FF] px-2">Recently Played</h2>
             {recent?.uniqueSongs?.length ? (
               <div className="space-y-1">
                 {recent.uniqueSongs.map((song, idx) => (

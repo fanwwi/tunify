@@ -6,6 +6,13 @@ export type VideoAvailabilityStatus =
   | 'UNEMBEDDABLE'
   | 'UNAVAILABLE';
 
+export type YouTubeErrorCode =
+  | 'QUOTA_EXCEEDED'
+  | 'API_NOT_CONFIGURED'
+  | 'UPSTREAM_ERROR'
+  | 'NETWORK_ERROR'
+  | null;
+
 export interface YouTubeMusicItem {
   videoId: string;
   title: string;
@@ -30,7 +37,6 @@ export interface YouTubeMusicItem {
   tags?: string[];
   descriptionSnippet?: string;
   metadataFetchedAt: string;
-  // Optional recommendation annotations (never YouTube views/fake rankings)
   recommendationReason?: string;
   recommendationScore?: number;
 }
@@ -58,6 +64,7 @@ export interface YouTubeAlbumSummary {
 
 export interface YouTubeSearchResponse {
   query: string;
+  normalizedQuery?: string;
   items: YouTubeMusicItem[];
   nextPageToken: string | null;
   prevPageToken: string | null;
@@ -66,9 +73,16 @@ export interface YouTubeSearchResponse {
   language?: string;
   fetchedAt: string;
   cached: boolean;
+  staleFallback?: boolean;
   apiConfigured: boolean;
   quotaExceeded: boolean;
+  errorCode: YouTubeErrorCode;
   warning?: string;
+}
+
+export interface YouTubeMethodCostStats {
+  calls: number;
+  units: number;
 }
 
 export interface YouTubeQuotaStatus {
@@ -79,7 +93,18 @@ export interface YouTubeQuotaStatus {
   softLimit: number;
   remainingUnits: number;
   softLimitReached: boolean;
+  searchQueriesUsed: number;
+  searchQueriesLimit: number;
+  searchQueriesRemaining: number;
+  searchLimitReached: boolean;
+  quotaExhaustedToday: boolean;
   requestsToday: number;
   cacheHitsToday: number;
+  cacheMissesToday: number;
+  cacheHitRate: number;
   deduplicatedToday: number;
+  errors429Today: number;
+  methodBreakdown: Record<string, YouTubeMethodCostStats>;
+  last429At: string | null;
+  quotaResetNote: string;
 }

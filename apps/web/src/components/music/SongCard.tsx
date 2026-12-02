@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Play, Pause, Heart, Plus, BadgeCheck, ExternalLink } from 'lucide-react';
+import { Play, Pause, Heart, Plus, ExternalLink } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
 import { apiFetch } from '@/lib/api';
@@ -22,7 +22,7 @@ export function SongCard({
 }) {
   const { currentSong, isPlaying, playSong, togglePlay } = usePlayerStore();
   const { user, likedTrackIds, toggleLikedTrackId } = useAuthStore();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const [playlistOpen, setPlaylistOpen] = useState(false);
 
   const isCurrent = currentSong?.videoId === song.videoId;
@@ -45,6 +45,7 @@ export function SongCard({
       toast('Sign in to save Favorite Songs', 'info');
       return;
     }
+    const wasLiked = isLiked;
     toggleLikedTrackId(song.videoId);
     try {
       const res = await apiFetch<{ liked: boolean }>(`/library/liked/${song.videoId}`, {
@@ -65,50 +66,44 @@ export function SongCard({
       });
       toggleLikedTrackId(song.videoId, res.liked);
       toast(res.liked ? 'Saved to Favorite Songs' : 'Removed from Favorites', 'success');
-    } catch {
-      toggleLikedTrackId(song.videoId);
+    } catch (err) {
+      toggleLikedTrackId(song.videoId, wasLiked);
+      notifyError(err, wasLiked ? 'favorite_remove' : 'favorite_add');
     }
   };
 
   return (
     <>
-      <div className="group rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.06] hover:border-[#7C3AED]/40 p-3 transition flex flex-col">
+      <div
+        className={`group rounded-2xl p-3 transition duration-200 flex flex-col ${
+          isCurrent
+            ? 'bg-[#7C3AED]/15 shadow-[0_0_32px_-12px_rgba(168,85,247,0.65)]'
+            : 'bg-white/[0.025] hover:bg-white/[0.055]'
+        }`}
+      >
         <div
           onClick={handlePlay}
-          className="relative aspect-video rounded-xl overflow-hidden bg-[#090710] cursor-pointer mb-3"
+          className="relative aspect-video rounded-xl overflow-hidden bg-[#0D0916] cursor-pointer mb-3"
         >
           <img
             src={song.thumbnailUrl}
             alt={song.title}
             loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
 
-          {/* Duration pill */}
           {song.durationSec > 0 && (
-            <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-medium tabular-nums text-[#F7F4FF]">
+            <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/70 text-[10px] font-medium tabular-nums text-[#F7F4FF] leading-none">
               {formatDuration(song.durationSec)}
             </span>
           )}
 
-          {/* Content Type badge — ONLY says Official when verifiedOfficial is true */}
-          <span
-            className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-semibold backdrop-blur-md inline-flex items-center gap-1 ${
-              song.verifiedOfficial
-                ? 'bg-[#7C3AED]/85 text-white'
-                : 'bg-black/65 text-[#D8B4FE]'
-            }`}
-          >
-            {song.verifiedOfficial && <BadgeCheck className="w-2.5 h-2.5" />}
-            {song.contentTypeLabel}
-          </span>
-
-          {/* Play Button */}
           <button
+            type="button"
             onClick={handlePlay}
             aria-label={isCurrent && isPlaying ? 'Pause' : 'Play'}
-            className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white flex items-center justify-center shadow-lg shadow-violet-600/40 transition ${
+            className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white flex items-center justify-center tunify-btn-glow transition ${
               isCurrent
                 ? 'opacity-100 translate-y-0'
                 : 'opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
@@ -143,23 +138,25 @@ export function SongCard({
         </div>
 
         {song.recommendationReason && (
-          <p className="text-[10px] text-[#A855F7] truncate mt-1.5">
+          <p className="text-[11px] text-[#A855F7]/90 truncate mt-1">
             {song.recommendationReason}
           </p>
         )}
 
-        <div className="mt-2.5 pt-2 border-t border-white/[0.05] flex items-center justify-between">
+        <div className="mt-2.5 pt-2 flex items-center justify-between">
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={handleLike}
               title={isLiked ? 'Remove from Favorites' : 'Save to Favorites'}
-              className={`p-1.5 rounded-lg transition ${
-                isLiked ? 'text-[#A855F7]' : 'text-[#A196B5] hover:text-white hover:bg-white/5'
+              className={`p-1.5 rounded-lg inline-flex items-center justify-center transition ${
+                isLiked ? 'text-[#A855F7]' : 'text-[#A196B5] hover:text-white hover:bg-white/[0.06]'
               }`}
             >
               <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
             </button>
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!user) {
@@ -169,7 +166,7 @@ export function SongCard({
                 setPlaylistOpen(true);
               }}
               title="Add to playlist"
-              className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5 transition"
+              className="p-1.5 rounded-lg inline-flex items-center justify-center text-[#A196B5] hover:text-white hover:bg-white/[0.06] transition"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -180,9 +177,10 @@ export function SongCard({
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             title="Watch on YouTube"
-            className="text-[10px] text-[#A196B5] hover:text-[#D8B4FE] inline-flex items-center gap-1 transition"
+            className="text-[11px] text-[#A196B5]/80 hover:text-[#D8B4FE] inline-flex items-center gap-1 leading-none transition"
           >
-            YouTube <ExternalLink className="w-2.5 h-2.5" />
+            <span>YouTube</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
           </a>
         </div>
       </div>

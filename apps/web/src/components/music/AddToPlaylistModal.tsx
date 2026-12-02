@@ -14,7 +14,7 @@ export function AddToPlaylistModal({
   song: YouTubeSong;
   onClose: () => void;
 }) {
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const queryClient = useQueryClient();
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
@@ -48,7 +48,7 @@ export function AddToPlaylistModal({
       queryClient.invalidateQueries({ queryKey: ['library'] });
       toast('Added song to playlist', 'success');
     } catch (err) {
-      toast((err as Error).message || 'Already in playlist', 'info');
+      notifyError(err, 'playlist_add');
     }
   };
 
@@ -64,8 +64,8 @@ export function AddToPlaylistModal({
       await handleAdd(pl.id);
       setNewTitle('');
       queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
-    } catch {
-      toast('Failed to create playlist', 'error');
+    } catch (err) {
+      notifyError(err, 'playlist_create');
     } finally {
       setCreating(false);
     }

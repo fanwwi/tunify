@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PlaybackEventType, Prisma, VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
+import { CACHE_TTL, UserCacheKeys } from '../../cache/cache.constants';
 import { TasteService } from '../taste/taste.service';
 
 @Injectable()
@@ -8,6 +11,8 @@ export class PlaybackService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly taste: TasteService,
+    private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
   ) {}
 
   async recordEvent(
@@ -114,7 +119,15 @@ export class PlaybackService {
         }
       }
 
-      // Async taste recompute on meaningful signals
+      const meaningfulForTaste =
+        dto.eventType === PlaybackEventType.PLAY ||
+        dto.eventType === PlaybackEventType.COMPLETE ||
+        dto.eventType === PlaybackEventType.SKIP ||
+        dto.eventType === PlaybackEventType.REPLAY ||
+        dto.eventType === PlaybackEventType.DISLIKE;
+
+      await this.invalidator.onPlaybackRecorded(userId, meaningfulForTaste);
+
       if (
         dto.eventType === PlaybackEventType.COMPLETE ||
         dto.eventType === PlaybackEventType.SKIP ||
@@ -138,7 +151,7 @@ export class PlaybackService {
       smartShuffleMode?: string;
     },
   ) {
-    return this.prisma.userPreference.upsert({
+    const updated = await this.prisma.userPreference.upsert({
       where: { userId },
       update: {
         lastVideoId: state.lastVideoId ?? undefined,
@@ -158,70 +171,81 @@ export class PlaybackService {
         smartShuffleMode: state.smartShuffleMode ?? 'my_taste',
       },
     });
+    await this.invalidator.onPreferencesChanged(userId);
+    return updated;
   }
 
   async getRecentlyPlayed(userId: string, limit = 30) {
-    const history = await this.prisma.recentlyPlayed.findMany({
-      where: { userId },
-      orderBy: { playedAt: 'desc' },
-      take: limit * 2,
+    const { value } = await this.cache.getOrSet({
+      key: UserCacheKeys.recentlyPlayed(userId, limit),
+      namespace: 'user',
+      ttlSeconds: CACHE_TTL.USER_RECENTLY_PLAYED,
+      loader: async () => {
+        const history = await this.prisma.recentlyPlayed.findMany({
+          where: { userId },
+          orderBy: { playedAt: 'desc' },
+          take: limit * 2,
+        });
+
+        const toSong = (h: (typeof history)[number]) => ({
+          videoId: h.videoId,
+          title: h.titleRef,
+          rawTitle: h.titleRef,
+          artist: h.artistRef,
+          channelId: h.channelId || '',
+          channelTitle: h.channelTitle || h.artistRef,
+          thumbnailUrl: h.thumbnailUrl || `https://i.ytimg.com/vi/${h.videoId}/hqdefault.jpg`,
+          durationSec: h.durationSec,
+          publishedAt: h.playedAt.toISOString(),
+          contentType: h.contentType,
+          contentTypeLabel: h.contentType.replace(/_/g, ' '),
+          verifiedOfficial:
+            h.contentType === VideoContentType.OFFICIAL_MUSIC_VIDEO ||
+            h.contentType === VideoContentType.OFFICIAL_AUDIO,
+          availability: 'AVAILABLE' as const,
+          embeddable: true,
+          youtubeUrl: `https://www.youtube.com/watch?v=${h.videoId}`,
+          genre: h.genre,
+          countryCode: h.countryCode,
+          language: h.language,
+          category: h.category,
+          metadataFetchedAt: h.playedAt.toISOString(),
+          playedAt: h.playedAt.toISOString(),
+          durationPlayed: h.durationPlayed,
+          completed: h.completed,
+          skipped: h.skipped,
+        });
+
+        const seen = new Set<string>();
+        const uniqueSongs: ReturnType<typeof toSong>[] = [];
+        for (const h of history) {
+          if (!seen.has(h.videoId)) {
+            seen.add(h.videoId);
+            uniqueSongs.push(toSong(h));
+          }
+          if (uniqueSongs.length >= limit) break;
+        }
+
+        return {
+          uniqueSongs,
+          history: history.slice(0, limit).map((h) => ({
+            id: h.id,
+            playedAt: h.playedAt,
+            durationPlayed: h.durationPlayed,
+            completed: h.completed,
+            skipped: h.skipped,
+            contextType: h.contextType,
+            song: toSong(h),
+          })),
+        };
+      },
     });
-
-    const toSong = (h: (typeof history)[number]) => ({
-      videoId: h.videoId,
-      title: h.titleRef,
-      rawTitle: h.titleRef,
-      artist: h.artistRef,
-      channelId: h.channelId || '',
-      channelTitle: h.channelTitle || h.artistRef,
-      thumbnailUrl: h.thumbnailUrl || `https://i.ytimg.com/vi/${h.videoId}/hqdefault.jpg`,
-      durationSec: h.durationSec,
-      publishedAt: h.playedAt.toISOString(),
-      contentType: h.contentType,
-      contentTypeLabel: h.contentType.replace(/_/g, ' '),
-      verifiedOfficial:
-        h.contentType === VideoContentType.OFFICIAL_MUSIC_VIDEO ||
-        h.contentType === VideoContentType.OFFICIAL_AUDIO,
-      availability: 'AVAILABLE' as const,
-      embeddable: true,
-      youtubeUrl: `https://www.youtube.com/watch?v=${h.videoId}`,
-      genre: h.genre,
-      countryCode: h.countryCode,
-      language: h.language,
-      category: h.category,
-      metadataFetchedAt: h.playedAt.toISOString(),
-      playedAt: h.playedAt.toISOString(),
-      durationPlayed: h.durationPlayed,
-      completed: h.completed,
-      skipped: h.skipped,
-    });
-
-    const seen = new Set<string>();
-    const uniqueSongs: ReturnType<typeof toSong>[] = [];
-    for (const h of history) {
-      if (!seen.has(h.videoId)) {
-        seen.add(h.videoId);
-        uniqueSongs.push(toSong(h));
-      }
-      if (uniqueSongs.length >= limit) break;
-    }
-
-    return {
-      uniqueSongs,
-      history: history.slice(0, limit).map((h) => ({
-        id: h.id,
-        playedAt: h.playedAt,
-        durationPlayed: h.durationPlayed,
-        completed: h.completed,
-        skipped: h.skipped,
-        contextType: h.contextType,
-        song: toSong(h),
-      })),
-    };
+    return value;
   }
 
   async clearHistory(userId: string) {
     await this.prisma.recentlyPlayed.deleteMany({ where: { userId } });
+    await this.invalidator.onPlaybackRecorded(userId, true);
     return { cleared: true };
   }
 }

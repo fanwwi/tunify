@@ -20,6 +20,7 @@ import { RequireAuth } from '@/components/auth/RequireAuth';
 import { SongRow } from '@/components/music/SongRow';
 import { SongCard } from '@/components/music/SongCard';
 import { SmartShuffleLauncher } from '@/components/music/SmartShuffleLauncher';
+import { ErrorState } from '@/components/ui/StateViews';
 import { usePlayerStore } from '@/store/player-store';
 import { useToast } from '@/components/providers/ToastProvider';
 import { apiFetch } from '@/lib/api';
@@ -30,12 +31,12 @@ type TabId = 'playlists' | 'favorites' | 'artists' | 'albums' | 'recent' | 'reco
 export default function LibraryPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const { playSong } = usePlayerStore();
   const [tab, setTab] = useState<TabId>('playlists');
   const [newTitle, setNewTitle] = useState('');
 
-  const { data: overview } = useQuery({
+  const { data: overview, isError: overviewError, error: overviewErrObj, refetch: refetchOverview } = useQuery({
     queryKey: ['library'],
     queryFn: () =>
       apiFetch<{
@@ -97,8 +98,8 @@ export default function LibraryPage() {
       queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
       toast('Playlist created', 'success');
       router.push(`/playlists/${created.id}`);
-    } catch {
-      toast('Could not create playlist', 'error');
+    } catch (err) {
+      notifyError(err, 'playlist_create');
     }
   };
 
@@ -106,12 +107,12 @@ export default function LibraryPage() {
     <AppShell>
       <RequireAuth>
         <div className="space-y-6">
+          {overviewError && (
+            <ErrorState error={overviewErrObj} context="music" onRetry={() => refetchOverview()} />
+          )}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A855F7] uppercase tracking-widest">
-                <LibraryIcon className="w-3.5 h-3.5" /> Personal Music Space
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] mt-1">Your Library</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF] tracking-tight">Library</h1>
             </div>
             <form onSubmit={handleCreatePlaylist} className="flex items-center gap-2">
               <input
@@ -119,46 +120,44 @@ export default function LibraryPage() {
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="New playlist title..."
-                className="rounded-full bg-[#171020] border border-white/10 px-4 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+                className="rounded-full bg-white/[0.045] focus:bg-white/[0.07] px-4 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/50 transition"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold text-white inline-flex items-center gap-1 transition"
+                className="px-4 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white inline-flex items-center gap-1.5 tunify-btn-glow transition"
               >
-                <Plus className="w-3.5 h-3.5" /> Create
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Create</span>
               </button>
             </form>
           </div>
 
-          {/* Dedicated Smart Shuffle Button / Launcher inside Library */}
           <SmartShuffleLauncher compact />
 
-          {/* Library Tabs */}
+          {/* Clean Tabs without decorative icons */}
           <div className="flex flex-wrap gap-2">
             {[
-              { id: 'playlists', label: `Playlists (${overview?.ownPlaylists?.length ?? 0})`, icon: ListMusic },
-              { id: 'favorites', label: `Favorite Songs (${overview?.likedCount ?? 0})`, icon: Heart },
-              { id: 'artists', label: `Favorite Artists (${overview?.favoriteArtists?.length ?? 0})`, icon: UserCheck },
-              { id: 'albums', label: `Favorite Albums (${overview?.favoriteAlbums?.length ?? 0})`, icon: Disc3 },
-              { id: 'recent', label: `Recently Played (${overview?.recentlyPlayedCount ?? 0})`, icon: Clock },
-              { id: 'recommended', label: 'Recommended For You', icon: Sparkles },
-              { id: 'discover', label: 'Discover Weekly', icon: Sparkles },
-            ].map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id as TabId)}
-                  className={`px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
-                    tab === t.id
-                      ? 'bg-[#7C3AED] text-white border-[#A855F7]'
-                      : 'bg-[#171020] text-[#A196B5] border-white/[0.07] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" /> {t.label}
-                </button>
-              );
-            })}
+              { id: 'playlists', label: `Playlists (${overview?.ownPlaylists?.length ?? 0})` },
+              { id: 'favorites', label: `Favorites (${overview?.likedCount ?? 0})` },
+              { id: 'artists', label: `Artists (${overview?.favoriteArtists?.length ?? 0})` },
+              { id: 'albums', label: `Albums (${overview?.favoriteAlbums?.length ?? 0})` },
+              { id: 'recent', label: `Recent (${overview?.recentlyPlayedCount ?? 0})` },
+              { id: 'recommended', label: 'Recommended' },
+              { id: 'discover', label: 'Discover Weekly' },
+            ].map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                onClick={() => setTab(t.id as TabId)}
+                className={`px-4 py-2 rounded-full text-xs font-medium leading-none transition ${
+                  tab === t.id
+                    ? 'bg-[#7C3AED] text-white tunify-btn-glow'
+                    : 'bg-white/[0.045] text-[#A196B5] hover:text-white hover:bg-white/[0.08]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
           {/* TAB: Playlists */}
@@ -166,12 +165,12 @@ export default function LibraryPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <Link
                 href="/liked"
-                className="rounded-2xl bg-gradient-to-br from-[#7C3AED]/40 via-[#171020] to-[#171020] border border-[#A855F7]/40 p-5 flex flex-col justify-between min-h-[150px] hover:border-[#D8B4FE]/60 transition"
+                className="rounded-2xl bg-gradient-to-br from-[#7C3AED]/35 via-[#1C102E] to-[#130C1E] p-5 flex flex-col justify-between min-h-[150px] tunify-glow-soft hover:brightness-110 transition"
               >
-                <Heart className="w-7 h-7 text-[#D8B4FE] fill-current" />
+                <Heart className="w-6 h-6 text-[#D8B4FE] fill-current" />
                 <div>
                   <p className="text-base font-bold text-[#F7F4FF]">Favorite Songs</p>
-                  <p className="text-xs text-[#D8B4FE]">{overview?.likedCount ?? 0} saved songs</p>
+                  <p className="text-xs text-[#D8B4FE]/85 mt-0.5">{overview?.likedCount ?? 0} saved songs</p>
                 </div>
               </Link>
 
@@ -179,9 +178,9 @@ export default function LibraryPage() {
                 <Link
                   key={pl.id}
                   href={`/playlists/${pl.id}`}
-                  className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 flex flex-col justify-between min-h-[150px] transition"
+                  className="rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-4 flex flex-col justify-between min-h-[150px] transition"
                 >
-                  <div className="w-12 h-12 rounded-xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-xl bg-[#7C3AED]/18 overflow-hidden flex items-center justify-center">
                     {pl.coverUrl ? (
                       <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
                     ) : (
@@ -189,9 +188,9 @@ export default function LibraryPage() {
                     )}
                   </div>
                   <div className="mt-4">
-                    <p className="text-sm font-bold text-[#F7F4FF] truncate">{pl.title}</p>
-                    <p className="text-xs text-[#A196B5]">
-                      {pl._count?.items ?? 0} songs • {pl.isPublic ? 'Public' : 'Private'}
+                    <p className="text-sm font-semibold text-[#F7F4FF] truncate">{pl.title}</p>
+                    <p className="text-xs text-[#A196B5] mt-0.5">
+                      {pl._count?.items ?? 0} songs · {pl.isPublic ? 'Public' : 'Private'}
                     </p>
                   </div>
                 </Link>
@@ -201,15 +200,17 @@ export default function LibraryPage() {
 
           {/* TAB: Favorite Songs */}
           {tab === 'favorites' && (
-            <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4 space-y-2">
+            <div className="rounded-3xl bg-white/[0.025] p-3 sm:p-4 space-y-2">
               {liked?.items?.length ? (
                 <>
                   <div className="flex justify-end pb-2">
                     <button
+                      type="button"
                       onClick={() => playSong(liked.items[0], liked.items, { type: 'favorites' })}
-                      className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-bold text-white inline-flex items-center gap-1.5"
+                      className="px-4 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white inline-flex items-center gap-2 tunify-btn-glow"
                     >
-                      <Play className="w-3.5 h-3.5 fill-current" /> Play Favorites
+                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>Play Favorites</span>
                     </button>
                   </div>
                   {liked.items.map((song, idx) => (

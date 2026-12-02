@@ -56,7 +56,8 @@ export class AuthService {
     const refreshToken = crypto.randomBytes(48).toString('base64url');
     const tokenHash = this.hashToken(refreshToken);
     const familyId = meta?.familyId || crypto.randomUUID();
-    const ttlDays = meta?.rememberMe ? 30 : 7;
+    const rememberMe = meta?.rememberMe ?? true;
+    const ttlDays = rememberMe ? 30 : 7;
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
     await this.prisma.refreshToken.create({
@@ -153,7 +154,7 @@ export class AuthService {
       },
     });
 
-    const tokens = await this.issueTokens(user, meta);
+    const tokens = await this.issueTokens(user, { ...meta, rememberMe: true });
     await this.audit.log({
       actorId: user.id,
       action: 'AUTH_REGISTER',
@@ -210,7 +211,10 @@ export class AuthService {
       data: { lastLoginAt: new Date() },
     });
 
-    const tokens = await this.issueTokens(user, { ...meta, rememberMe: dto.rememberMe });
+    const tokens = await this.issueTokens(user, {
+      ...meta,
+      rememberMe: dto.rememberMe ?? true,
+    });
     await this.audit.log({
       actorId: user.id,
       action: 'AUTH_LOGIN',
@@ -273,11 +277,12 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
 
-    const remainingDays = Math.ceil((stored.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+    const originalSpanDays =
+      (stored.expiresAt.getTime() - stored.createdAt.getTime()) / (24 * 60 * 60 * 1000);
     const tokens = await this.issueTokens(stored.user, {
       ...meta,
       familyId: stored.familyId,
-      rememberMe: remainingDays > 8,
+      rememberMe: originalSpanDays > 10,
     });
 
     return {
@@ -302,6 +307,22 @@ export class AuthService {
       });
     }
     return { success: true };
+  }
+
+  async logoutAll(userId: string, meta?: { ipAddress?: string }) {
+    const result = await this.prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'AUTH_LOGOUT_ALL',
+      entityType: 'User',
+      entityId: userId,
+      metadata: { revokedSessions: result.count },
+      ipAddress: meta?.ipAddress,
+    });
+    return { success: true, revokedSessions: result.count };
   }
 
   async getMe(userId: string) {
@@ -562,6 +583,7 @@ export class AuthService {
         data: {
           email,
           googleId: googleUser.googleId,
+          role: Role.USER,
           emailVerified: true,
           lastLoginAt: new Date(),
           profile: {

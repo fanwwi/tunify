@@ -55,6 +55,7 @@ export class SmartShuffleController {
       genre: dto.genre,
       excludeVideoIds: dto.excludeVideoIds,
       limit: 12,
+      isNextExtension: true,
     });
   }
 

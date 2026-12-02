@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PlaybackEventType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
+import { CACHE_TTL, UserCacheKeys } from '../../cache/cache.constants';
 
 export interface ArtistAffinityEntry {
   name: string;
@@ -49,7 +52,11 @@ const LANGUAGE_LABELS: Record<string, string> = {
 
 @Injectable()
 export class TasteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
+  ) {}
 
   /**
    * Recomputes a user's Music Taste Profile exclusively from TUNIFY interactions.
@@ -248,6 +255,16 @@ export class TasteService {
   }
 
   async getTasteProfile(userId: string) {
+    const { value } = await this.cache.getOrSet({
+      key: UserCacheKeys.tasteProfile(userId),
+      namespace: 'user',
+      ttlSeconds: CACHE_TTL.USER_TASTE_PROFILE,
+      loader: async () => this.computeFullTasteResponse(userId),
+    });
+    return value;
+  }
+
+  private async computeFullTasteResponse(userId: string) {
     const profile = await this.recomputeTasteProfile(userId);
     const history = await this.prisma.recentlyPlayed.findMany({
       where: { userId },
@@ -402,6 +419,8 @@ export class TasteService {
       this.prisma.searchHistory.deleteMany({ where: { userId } }),
       this.prisma.userTasteProfile.deleteMany({ where: { userId } }),
     ]);
+
+    await this.invalidator.onTasteProfileReset(userId);
 
     return {
       reset: true,

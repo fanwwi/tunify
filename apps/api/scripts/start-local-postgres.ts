@@ -25,13 +25,13 @@ async function main() {
   await pg.start();
 
   try {
-    await pg.createDatabase('sonora');
-    console.log('[SONORA-PG] Created database "sonora"');
+    await pg.createDatabase('tunify');
+    console.log('[TUNIFY-PG] Created UTF-8 database "tunify"');
   } catch {
-    console.log('[SONORA-PG] Database "sonora" already exists');
+    console.log('[TUNIFY-PG] Database "tunify" already exists');
   }
 
-  console.log('[SONORA-PG] PostgreSQL is ready: postgresql://sonora:sonora_dev_password@localhost:5432/sonora');
+  console.log('[TUNIFY-PG] PostgreSQL is ready: postgresql://sonora:sonora_dev_password@localhost:5432/tunify');
 
   const shutdown = async () => {
     console.log('\n[SONORA-PG] Stopping PostgreSQL...');

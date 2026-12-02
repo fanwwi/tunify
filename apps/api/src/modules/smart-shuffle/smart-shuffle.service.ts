@@ -1,11 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { RecommendationFeedbackAction, VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { YouTubeService } from '../youtube/youtube.service';
+import { CacheService } from '../../cache/cache.service';
+import {
+  CACHE_PREFIX,
+  CACHE_TTL,
+  SMART_SHUFFLE_ALGO_VERSION,
+} from '../../cache/cache.constants';
+import { POPULAR_CACHE_TTL_SEC, YouTubeService } from '../youtube/youtube.service';
 import { DiscoveryService } from '../discovery/discovery.service';
 import { findDiscoveryCategory } from '../discovery/discovery-categories';
 import { TasteService, ArtistAffinityEntry } from '../taste/taste.service';
-import { YouTubeMusicItem } from '../youtube/youtube.types';
+import { YouTubeErrorCode, YouTubeMusicItem } from '../youtube/youtube.types';
 
 export type SmartShuffleMode =
   | 'my_taste'
@@ -77,6 +83,7 @@ export const SMART_SHUFFLE_MODES: Array<{
 export class SmartShuffleService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
     private readonly youtube: YouTubeService,
     private readonly discovery: DiscoveryService,
     private readonly taste: TasteService,
@@ -90,9 +97,11 @@ export class SmartShuffleService {
   }
 
   /**
-   * Generates a taste-aware, non-repetitive Smart Shuffle queue.
-   * Balances familiar favorites with fresh discoveries, applies skip/cooldown penalties,
-   * and enforces artist spacing so no artist repeats back-to-back.
+   * Quota-Optimized Smart Shuffle Engine:
+   * - Builds queues primarily from ALREADY CACHED Discovery/Popular candidates + user Favorites/Playlists/History!
+   * - NEVER calls search.list for each next track or on every queue extension.
+   * - Uses 1-unit videos.list(mostPopular) (cached 8h) to warm thin pools instead of 100-unit search.list.
+   * - Only falls back to at most ONE 8h-cached category search if a specific niche/genre pool is empty.
    */
   async generateQueue(params: {
     userId?: string;
@@ -100,14 +109,29 @@ export class SmartShuffleService {
     genre?: string;
     limit?: number;
     excludeVideoIds?: string[];
+    isNextExtension?: boolean;
   }) {
     const mode = SMART_SHUFFLE_MODES.some((m) => m.id === params.mode)
       ? params.mode
       : 'my_taste';
     const limit = Math.min(30, Math.max(8, params.limit || 20));
     const excludeSet = new Set(params.excludeVideoIds || []);
+    const normalizedGenre = (params.genre || 'any').trim().toLowerCase();
 
-    // 1. Load user's taste profile, favorites, playlists, recent history & dismissals
+    // Personal Smart Shuffle Queue Cache (keyed by userId, mode, genre, algoVersion; TTL 20 min)
+    // Used when generating a fresh queue (non-extension)
+    const queueCacheKey = `${CACHE_PREFIX.RECOMMENDATIONS}smart:${params.userId || 'anon'}:${mode}:${normalizedGenre}:${limit}:${SMART_SHUFFLE_ALGO_VERSION}`;
+    if (!params.isNextExtension && excludeSet.size === 0) {
+      const cachedQueue = await this.cache.get<Record<string, unknown>>(queueCacheKey, {
+        namespace: 'smartShuffle',
+        apiCallsSavedOnHit: 1,
+      });
+      if (cachedQueue) {
+        return { ...cachedQueue, cached: true } as never;
+      }
+    }
+
+    // 1. Load user's taste profile, favorites, playlists, recent history & dismissals (DB only — 0 YouTube quota!)
     let topGenres: Record<string, number> = {};
     let topArtists: Record<string, ArtistAffinityEntry> = {};
     let topCountries: Record<string, number> = {};
@@ -120,7 +144,7 @@ export class SmartShuffleService {
     const recentCooldown25 = new Set<string>();
     const recentCooldown50 = new Set<string>();
     const dismissedVideoIds = new Set<string>();
-    const savedFavoriteItems: YouTubeMusicItem[] = [];
+    const userSavedItems: YouTubeMusicItem[] = [];
 
     if (params.userId) {
       const [profile, favorites, playlists, recent, feedback] = await Promise.all([
@@ -128,22 +152,23 @@ export class SmartShuffleService {
         this.prisma.favoriteSong.findMany({
           where: { userId: params.userId },
           orderBy: { createdAt: 'desc' },
-          take: 40,
+          take: 50,
         }),
         this.prisma.playlist.findMany({
           where: { ownerId: params.userId },
-          include: { items: { take: 30 } },
+          include: { items: { take: 40 } },
         }),
         this.prisma.recentlyPlayed.findMany({
           where: { userId: params.userId },
           orderBy: { playedAt: 'desc' },
           take: 50,
-          select: { videoId: true },
         }),
         this.prisma.recommendationFeedback.findMany({
           where: {
             userId: params.userId,
-            action: { in: [RecommendationFeedbackAction.DISMISSED, RecommendationFeedbackAction.SKIPPED] },
+            action: {
+              in: [RecommendationFeedbackAction.DISMISSED, RecommendationFeedbackAction.SKIPPED],
+            },
           },
           orderBy: { createdAt: 'desc' },
           take: 80,
@@ -161,7 +186,7 @@ export class SmartShuffleService {
 
       for (const fav of favorites) {
         favoriteVideoIds.add(fav.videoId);
-        savedFavoriteItems.push({
+        userSavedItems.push({
           videoId: fav.videoId,
           title: fav.titleRef,
           rawTitle: fav.titleRef,
@@ -188,6 +213,30 @@ export class SmartShuffleService {
       for (const pl of playlists) {
         for (const item of pl.items) {
           playlistVideoIds.add(item.videoId);
+          if (!favoriteVideoIds.has(item.videoId)) {
+            userSavedItems.push({
+              videoId: item.videoId,
+              title: item.titleRef,
+              rawTitle: item.titleRef,
+              artist: item.artistRef,
+              channelId: item.channelId || '',
+              channelTitle: item.channelTitle || item.artistRef,
+              thumbnailUrl:
+                item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+              durationSec: item.durationSec,
+              publishedAt: item.addedAt.toISOString(),
+              contentType: item.contentType || VideoContentType.OTHER,
+              contentTypeLabel: 'Playlist Track',
+              verifiedOfficial: false,
+              availability: 'AVAILABLE',
+              embeddable: true,
+              youtubeUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+              genre: item.genre,
+              countryCode: item.countryCode,
+              language: item.language,
+              metadataFetchedAt: item.metadataRefreshedAt.toISOString(),
+            });
+          }
         }
       }
 
@@ -213,7 +262,7 @@ export class SmartShuffleService {
       .filter(([, s]) => s > 0)
       .sort((a, b) => b[1] - a[1]);
 
-    // 2. Gather candidate pools based on mode (quota-conscious: max 2-3 category/search calls!)
+    // 2. Build candidate pool — CACHE-FIRST! Zero search.list calls unless strictly empty!
     const candidateMap = new Map<string, YouTubeMusicItem>();
     const addCandidates = (items: YouTubeMusicItem[]) => {
       for (const item of items) {
@@ -227,170 +276,151 @@ export class SmartShuffleService {
     };
 
     const apiConfigured = this.youtube.isConfigured();
+    const quotaStatus = await this.youtube.getQuotaStatus();
     let warning: string | undefined;
+    let quotaExceeded = quotaStatus.quotaExhaustedToday;
+    let errorCode: YouTubeErrorCode = !apiConfigured
+      ? 'API_NOT_CONFIGURED'
+      : quotaExceeded
+        ? 'QUOTA_EXCEEDED'
+        : null;
 
-    if (apiConfigured) {
-      if (mode === 'global_hits') {
-        const [us, gb] = await Promise.all([
-          this.youtube.getMostPopularMusic({ regionCode: 'US', maxResults: 20 }),
-          this.youtube.getMostPopularMusic({ regionCode: 'GB', maxResults: 15 }),
-        ]);
-        addCandidates(us.items);
-        addCandidates(gb.items);
-        warning = us.warning || gb.warning;
-      } else if (mode === 'kyrgyz_mix') {
-        const [kPop, kRap, kNew] = await Promise.all([
-          this.discovery.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 14),
-          this.discovery.fetchCategory(findDiscoveryCategory('kyrgyz-rap')!, undefined, 10),
-          this.discovery.fetchCategory(findDiscoveryCategory('new-kyrgyz-releases')!, undefined, 10),
-        ]);
-        addCandidates(kPop.items);
-        addCandidates(kRap.items);
-        addCandidates(kNew.items);
-        warning = kPop.warning;
+    // Step 2a: Pull from shared cached Discovery pool first (0 units!)
+    const preferredBuckets: string[] = [];
+    if (mode === 'kyrgyz_mix') {
+      preferredBuckets.push('region:KG', 'cat:popular-kyrgyz-songs', 'cat:kyrgyz-pop', 'cat:kyrgyz-rap');
+    } else if (mode === 'kazakh_mix') {
+      preferredBuckets.push('region:KZ', 'cat:popular-kazakh-songs', 'cat:kazakh-pop', 'cat:kazakh-indie');
+    } else if (mode === 'regional_mix') {
+      preferredBuckets.push('region:KG', 'region:KZ', 'region:TR', 'region:UZ', 'cat:central-asian-trending');
+    } else if (mode === 'genre_mix' && params.genre) {
+      preferredBuckets.push(`genre:${params.genre}`, `cat:${params.genre.toLowerCase().replace(/\s+/g, '-')}`);
+    } else if (mode === 'global_hits') {
+      preferredBuckets.push('region:US', 'region:GB', 'region:KR');
+    } else {
+      for (const [c] of sortedTopCountries.slice(0, 2)) preferredBuckets.push(`region:${c}`);
+      for (const [g] of sortedTopGenres.slice(0, 2)) preferredBuckets.push(`genre:${g}`);
+      preferredBuckets.push('all');
+    }
+
+    const pooled = await this.youtube.getCandidatePool(preferredBuckets);
+    addCandidates(pooled);
+
+    // Include user's saved favorites/playlists in personalized modes (0 units!)
+    if (mode === 'favorites_mix' || mode === 'my_taste') {
+      addCandidates(userSavedItems);
+    }
+
+    // Step 2b: If cached pool is still smaller than `limit`, warm using 1-unit videos.list(mostPopular) ONLY (never 100-unit search.list on queue extensions!)
+    if (apiConfigured && candidateMap.size < limit) {
+      if (mode === 'global_hits' || mode === 'my_taste' || mode === 'discover' || mode === 'favorites_mix') {
+        const regionsToWarm =
+          mode === 'discover' ? ['GB', 'KR', 'JP'] : ['US', 'GB', 'KZ'];
+        const warmed = await Promise.all(
+          regionsToWarm.map((r) =>
+            this.youtube.getMostPopularMusic({
+              regionCode: r,
+              maxResults: 20,
+              allowSearchFallback: false,
+            }),
+          ),
+        );
+        for (const w of warmed) {
+          addCandidates(w.items);
+          if (w.quotaExceeded) {
+            quotaExceeded = true;
+            errorCode = 'QUOTA_EXCEEDED';
+            warning = w.warning;
+          }
+        }
       } else if (mode === 'kazakh_mix') {
-        const [kzPop, kzIndie, kzHipHop] = await Promise.all([
-          this.discovery.fetchCategory(findDiscoveryCategory('popular-kazakh-songs')!, undefined, 14),
-          this.discovery.fetchCategory(findDiscoveryCategory('kazakh-indie')!, undefined, 10),
-          this.discovery.fetchCategory(findDiscoveryCategory('kazakh-hip-hop')!, undefined, 10),
-        ]);
-        addCandidates(kzPop.items);
-        addCandidates(kzIndie.items);
-        addCandidates(kzHipHop.items);
-        warning = kzPop.warning;
-      } else if (mode === 'regional_mix') {
-        const [ca, kg, kz, uz] = await Promise.all([
-          this.discovery.fetchCategory(findDiscoveryCategory('central-asian-trending')!, undefined, 12),
-          this.discovery.fetchCategory(findDiscoveryCategory('kyrgyz-pop')!, undefined, 10),
-          this.discovery.fetchCategory(findDiscoveryCategory('popular-kazakh-songs')!, undefined, 10),
-          this.discovery.fetchCategory(findDiscoveryCategory('uzbek-music')!, undefined, 8),
-        ]);
-        addCandidates(ca.items);
-        addCandidates(kg.items);
+        const kz = await this.youtube.getMostPopularMusic({
+          regionCode: 'KZ',
+          maxResults: 25,
+          allowSearchFallback: false,
+        });
         addCandidates(kz.items);
-        addCandidates(uz.items);
-        warning = ca.warning;
+      } else if (mode === 'regional_mix') {
+        const [kz, tr] = await Promise.all([
+          this.youtube.getMostPopularMusic({ regionCode: 'KZ', maxResults: 18, allowSearchFallback: false }),
+          this.youtube.getMostPopularMusic({ regionCode: 'TR', maxResults: 15, allowSearchFallback: false }),
+        ]);
+        addCandidates(kz.items);
+        addCandidates(tr.items);
+      }
+    }
+
+    // Step 2c: Only for niche modes (`kyrgyz_mix` or `genre_mix`) when pool has < 8 items AND NOT an auto-extension AND search budget allows -> at most ONE 8h-cached category fetch!
+    if (
+      apiConfigured &&
+      !params.isNextExtension &&
+      candidateMap.size < 8 &&
+      !quotaStatus.searchLimitReached
+    ) {
+      if (mode === 'kyrgyz_mix') {
+        const kgCat = await this.discovery.fetchCategory(
+          findDiscoveryCategory('popular-kyrgyz-songs')!,
+          undefined,
+          20,
+        );
+        addCandidates(kgCat.items);
+        if (kgCat.quotaExceeded) {
+          quotaExceeded = true;
+          errorCode = 'QUOTA_EXCEEDED';
+          warning = kgCat.warning;
+        }
       } else if (mode === 'genre_mix') {
         const targetGenre = (params.genre || sortedTopGenres[0]?.[0] || 'Pop').trim();
         const cat =
           findDiscoveryCategory(targetGenre.toLowerCase()) ||
           findDiscoveryCategory(targetGenre.toLowerCase().replace(/\s+/g, '-'));
         if (cat) {
-          const res = await this.discovery.fetchCategory(cat, undefined, 25);
+          const res = await this.discovery.fetchCategory(cat, undefined, 20);
           addCandidates(res.items);
-          warning = res.warning;
+          if (res.quotaExceeded) {
+            quotaExceeded = true;
+            errorCode = 'QUOTA_EXCEEDED';
+            warning = res.warning;
+          }
         } else {
           const res = await this.youtube.searchMusic({
             query: `${targetGenre} official music video`,
-            maxResults: 25,
+            maxResults: 20,
             genreHint: targetGenre,
-            cacheTtlSec: 30 * 60,
+            cacheTtlSec: POPULAR_CACHE_TTL_SEC,
           });
           addCandidates(res.items);
-          warning = res.warning;
-        }
-      } else if (mode === 'favorites_mix') {
-        // Blend user's saved favorites + personalized related searches
-        addCandidates(savedFavoriteItems);
-        const seedArtists = sortedTopArtists.slice(0, 2).map((a) => a.name);
-        const seedGenre = sortedTopGenres[0]?.[0] || 'Pop';
-        const queries =
-          seedArtists.length > 0
-            ? [`${seedArtists[0]} similar music official video`, `${seedGenre} hits official music video`]
-            : ['global music hits official video'];
-
-        const searches = await Promise.all(
-          queries.map((q) =>
-            this.youtube.searchMusic({
-              query: q,
-              maxResults: 14,
-              genreHint: seedGenre,
-              cacheTtlSec: 30 * 60,
-            }),
-          ),
-        );
-        searches.forEach((s) => {
-          addCandidates(s.items);
-          if (!warning && s.warning) warning = s.warning;
-        });
-      } else if (mode === 'discover') {
-        // Focus on new artists & fresh releases in user's favorite genres/regions
-        const primaryGenre = sortedTopGenres[0]?.[0] || 'Indie';
-        const primaryCountry = sortedTopCountries[0]?.[0] || 'KG';
-        const [freshSearch, regionalFresh, globalPop] = await Promise.all([
-          this.youtube.searchMusic({
-            query: `new ${primaryGenre} artists official music video`,
-            maxResults: 15,
-            genreHint: primaryGenre,
-            order: 'date',
-            cacheTtlSec: 30 * 60,
-          }),
-          this.youtube.getMostPopularMusic({
-            regionCode: primaryCountry,
-            maxResults: 12,
-            fallbackQuery: `${primaryGenre} new music official video`,
-          }),
-          this.youtube.getMostPopularMusic({ regionCode: 'US', maxResults: 10 }),
-        ]);
-        addCandidates(freshSearch.items);
-        addCandidates(regionalFresh.items);
-        addCandidates(globalPop.items);
-        warning = freshSearch.warning;
-      } else {
-        // MY TASTE (default intelligent hybrid): favorites + top artist/genre + regional + global
-        addCandidates(savedFavoriteItems.slice(0, 12));
-        const topArtist = sortedTopArtists[0]?.name;
-        const topGenre = sortedTopGenres[0]?.[0];
-        const topCountry = sortedTopCountries[0]?.[0] || 'KG';
-
-        const calls: Array<Promise<{ items: YouTubeMusicItem[]; warning?: string }>> = [
-          this.youtube.getMostPopularMusic({ regionCode: 'US', maxResults: 10 }),
-          this.youtube.getMostPopularMusic({
-            regionCode: topCountry,
-            maxResults: 10,
-            fallbackQuery:
-              topCountry === 'KG'
-                ? 'кыргызча хит ырлар клип'
-                : `${topGenre || 'pop'} music official video`,
-          }),
-        ];
-
-        if (topArtist) {
-          calls.push(
-            this.youtube.searchMusic({
-              query: `${topArtist} OR ${topGenre || 'music'} official video`,
-              maxResults: 14,
-              genreHint: topGenre,
-              cacheTtlSec: 30 * 60,
-            }),
-          );
-        } else {
-          calls.push(
-            this.discovery.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 10),
-          );
-        }
-
-        const results = await Promise.all(calls);
-        for (const r of results) {
-          addCandidates(r.items);
-          if (!warning && r.warning) warning = r.warning;
+          if (res.quotaExceeded) {
+            quotaExceeded = true;
+            errorCode = 'QUOTA_EXCEEDED';
+            warning = res.warning;
+          }
         }
       }
-    } else {
-      // Even without YouTube API key, still return user's saved favorites if present
-      addCandidates(savedFavoriteItems);
-      warning =
-        'YouTube Data API v3 key is not configured. Add YOUTUBE_API_KEY in apps/api/.env to unlock live global Smart Shuffle discovery.';
     }
 
-    // 3. Score every candidate using the user's real Taste Profile
+    // Final safety fallback: if still empty (e.g. niche mode during quota exhaustion), pull from global cached pool + user saved songs!
+    if (candidateMap.size < 4) {
+      const globalPooled = await this.youtube.getCandidatePool(['all']);
+      addCandidates(globalPooled);
+      addCandidates(userSavedItems);
+    }
+
+    if (!apiConfigured) {
+      warning =
+        'YouTube Data API v3 key is not configured. Add YOUTUBE_API_KEY in apps/api/.env.';
+    } else if (quotaExceeded && !warning) {
+      warning =
+        'YouTube API daily quota limit reached (QUOTA_EXCEEDED). Smart Shuffle is running from cached Discovery tracks and your saved library.';
+    }
+
+    // 3. Score candidates using real TUNIFY Taste Profile
     const scored = Array.from(candidateMap.values()).map((item) => {
       let score = 20;
       const reasons: string[] = [];
       const artistKey = item.artist.trim().toLowerCase();
       const artistEntry = topArtists[artistKey];
 
-      // Artist affinity
       if (artistEntry && artistEntry.score > 0) {
         const boost = Math.min(26, artistEntry.score * 2.5);
         score += mode === 'discover' ? -6 : boost;
@@ -400,29 +430,24 @@ export class SmartShuffleService {
         reasons.push('New artist discovery');
       }
 
-      // Genre affinity
       if (item.genre && topGenres[item.genre] > 0) {
         score += Math.min(18, topGenres[item.genre] * 1.8);
         reasons.push(`Matches your ${item.genre} taste`);
       }
 
-      // Regional / Country preference
       if (item.countryCode && topCountries[item.countryCode.toUpperCase()] > 0) {
         score += Math.min(12, topCountries[item.countryCode.toUpperCase()] * 1.5);
         if (reasons.length === 0) reasons.push(`Matches your regional preference (${item.countryCode})`);
       }
 
-      // Language preference
       if (item.language && topLanguages[item.language.toLowerCase()] > 0) {
         score += Math.min(10, topLanguages[item.language.toLowerCase()] * 1.4);
       }
 
-      // Category preference
       if (item.category && topCategories[item.category] > 0) {
         score += Math.min(8, topCategories[item.category]);
       }
 
-      // Favorites / playlist familiarity vs discovery
       const isFavorite = favoriteVideoIds.has(item.videoId);
       const isInPlaylist = playlistVideoIds.has(item.videoId);
       if (isFavorite) {
@@ -432,27 +457,13 @@ export class SmartShuffleService {
         score += mode === 'discover' ? -15 : 5;
       }
 
-      // Verified official music boost
-      if (item.verifiedOfficial) {
-        score += 4;
-      }
+      if (item.verifiedOfficial) score += 4;
+      if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 10;
+      if (skipPenaltyArtists[artistKey]) score -= skipPenaltyArtists[artistKey] * 5;
 
-      // Skip penalties
-      if (skipPenaltyVideos[item.videoId]) {
-        score -= skipPenaltyVideos[item.videoId] * 10;
-      }
-      if (skipPenaltyArtists[artistKey]) {
-        score -= skipPenaltyArtists[artistKey] * 5;
-      }
+      if (recentCooldown25.has(item.videoId)) score -= 55;
+      else if (recentCooldown50.has(item.videoId)) score -= 25;
 
-      // Recency cooldown (avoid repeating recently played songs!)
-      if (recentCooldown25.has(item.videoId)) {
-        score -= 55;
-      } else if (recentCooldown50.has(item.videoId)) {
-        score -= 25;
-      }
-
-      // Small controlled exploration jitter so consecutive shuffles feel fresh
       score += Math.random() * 5;
 
       const defaultModeReason: Record<SmartShuffleMode, string> = {
@@ -477,9 +488,8 @@ export class SmartShuffleService {
       };
     });
 
-    // 4. Interleave familiar music and fresh discoveries + prevent consecutive same-artist tracks
+    // 4. Interleave familiar & fresh + prevent back-to-back same artist
     scored.sort((a, b) => b.score - a.score);
-
     const familiarPool = scored.filter((s) => s.isFamiliar);
     const freshPool = scored.filter((s) => !s.isFamiliar);
     const ordered: YouTubeMusicItem[] = [];
@@ -491,9 +501,7 @@ export class SmartShuffleService {
       const idx = pool.findIndex(
         (entry) => entry.item.artist.trim().toLowerCase() !== lastArtist,
       );
-      if (idx >= 0) {
-        return pool.splice(idx, 1)[0];
-      }
+      if (idx >= 0) return pool.splice(idx, 1)[0];
       return pool.shift();
     };
 
@@ -508,11 +516,9 @@ export class SmartShuffleService {
       const chosen = shouldPickFresh
         ? pickNext(freshPool, lastArtist)
         : pickNext(familiarPool, lastArtist);
-
       if (chosen) ordered.push(chosen.item);
     }
 
-    // Record SERVED telemetry lightly for logged-in users (top 5)
     if (params.userId && ordered.length > 0) {
       await this.prisma.recommendationFeedback
         .createMany({
@@ -528,13 +534,17 @@ export class SmartShuffleService {
         .catch(() => {});
     }
 
-    return {
+    const result = {
       mode,
       modeInfo: SMART_SHUFFLE_MODES.find((m) => m.id === mode),
       genre: params.genre || null,
+      algoVersion: SMART_SHUFFLE_ALGO_VERSION,
       items: ordered,
       generatedAt: new Date().toISOString(),
+      cached: false,
       apiConfigured,
+      quotaExceeded,
+      errorCode,
       warning,
       tasteSignalsUsed: {
         topArtists: sortedTopArtists.slice(0, 5).map((a) => a.name),
@@ -543,6 +553,17 @@ export class SmartShuffleService {
         recentCooldownCount: recentCooldown25.size,
       },
     };
+
+    if (!params.isNextExtension && excludeSet.size === 0 && ordered.length > 0) {
+      await this.cache.set(
+        queueCacheKey,
+        result,
+        CACHE_TTL.SMART_SHUFFLE_QUEUE,
+        'smartShuffle',
+      );
+    }
+
+    return result;
   }
 
   async recordFeedback(
@@ -567,35 +588,63 @@ export class SmartShuffleService {
   }
 
   async getRecommendedForYou(userId?: string, limit = 12) {
+    const cacheKey = `${CACHE_PREFIX.RECOMMENDATIONS}smart:${userId || 'anon'}:recommended:${limit}:${SMART_SHUFFLE_ALGO_VERSION}`;
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
+      namespace: 'smartShuffle',
+      apiCallsSavedOnHit: 1,
+    });
+    if (cached) return { ...cached, cached: true };
+
     const res = await this.generateQueue({
       userId,
       mode: userId ? 'my_taste' : 'global_hits',
       limit,
+      isNextExtension: true, // Strictly pool-only (0 search.list calls!)
     });
-    return {
+    const payload = {
       title: 'Recommended For You',
       items: res.items,
       generatedAt: res.generatedAt,
       tasteSignalsUsed: res.tasteSignalsUsed,
       apiConfigured: res.apiConfigured,
+      quotaExceeded: res.quotaExceeded,
+      errorCode: res.errorCode,
       warning: res.warning,
     };
+    if (res.items.length > 0) {
+      await this.cache.set(cacheKey, payload, CACHE_TTL.SMART_SHUFFLE_QUEUE, 'smartShuffle');
+    }
+    return payload;
   }
 
   async getDiscoverWeekly(userId?: string, limit = 16) {
+    const cacheKey = `${CACHE_PREFIX.RECOMMENDATIONS}smart:${userId || 'anon'}:discover_weekly:${limit}:${SMART_SHUFFLE_ALGO_VERSION}`;
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
+      namespace: 'smartShuffle',
+      apiCallsSavedOnHit: 1,
+    });
+    if (cached) return { ...cached, cached: true };
+
     const res = await this.generateQueue({
       userId,
       mode: 'discover',
       limit,
+      isNextExtension: true, // Strictly pool-only (0 search.list calls!)
     });
-    return {
+    const payload = {
       title: 'Discover Weekly',
       subtitle: 'Fresh artists & songs selected outside your recent rotation',
       items: res.items,
       generatedAt: res.generatedAt,
       tasteSignalsUsed: res.tasteSignalsUsed,
       apiConfigured: res.apiConfigured,
+      quotaExceeded: res.quotaExceeded,
+      errorCode: res.errorCode,
       warning: res.warning,
     };
+    if (res.items.length > 0) {
+      await this.cache.set(cacheKey, payload, CACHE_TTL.SMART_SHUFFLE_QUEUE, 'smartShuffle');
+    }
+    return payload;
   }
 }

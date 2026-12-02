@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Check, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { normalizeError } from '@/lib/error-handler';
+import { getDefaultRouteForRole } from '@/lib/auth-routing';
 import { useAuthStore } from '@/store/auth-store';
+import { useLocaleStore } from '@/store/locale-store';
 import { useToast } from '@/components/providers/ToastProvider';
 import { TunifyWordmark } from '@/components/brand/TunifyBrand';
 import type { User } from '@/types';
@@ -13,6 +16,7 @@ import type { User } from '@/types';
 export default function RegisterPage() {
   const router = useRouter();
   const { setAuthUser } = useAuthStore();
+  const locale = useLocaleStore((s) => s.locale);
   const { toast } = useToast();
 
   const [email, setEmail] = useState('');
@@ -59,10 +63,10 @@ export default function RegisterPage() {
         }),
       });
       setAuthUser(res.user);
-      toast('Account created! Welcome to your TUNIFY library.', 'success');
-      router.push('/library');
+      toast('Account created! Welcome to TUNIFY.', 'success');
+      router.replace(getDefaultRouteForRole(res.user.role));
     } catch (err) {
-      setError((err as Error).message || 'Registration failed');
+      setError(normalizeError(err, 'auth_register', locale).userMessage);
     } finally {
       setLoading(false);
     }
@@ -77,18 +81,18 @@ export default function RegisterPage() {
             'radial-gradient(600px circle at 50% 0%, rgba(124, 58, 237, 0.16), transparent 70%)',
         }}
       />
-      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#171020] border border-[#D8B4FE]/[0.1] p-6 sm:p-8 shadow-2xl shadow-black/60">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#140E1F]/90 backdrop-blur-2xl p-7 sm:p-9 tunify-glow-soft">
         <Link href="/" className="flex justify-center mb-6">
-          <TunifyWordmark size="md" showSlogan />
+          <TunifyWordmark size="md" />
         </Link>
 
-        <h1 className="text-2xl font-bold text-center text-[#F7F4FF] tracking-tight">Create your account</h1>
-        <p className="text-sm text-[#A196B5] text-center mt-1 mb-6">
-          Save liked songs, build playlists, and sync across devices.
+        <h1 className="text-2xl font-bold text-center text-[#F7F4FF] tracking-tight">Create account</h1>
+        <p className="text-xs text-[#A196B5] text-center mt-1.5 mb-6">
+          Save favorites, build playlists, and sync across devices.
         </p>
 
         {error && (
-          <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
+          <div className="mb-4 rounded-xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
             {error}
           </div>
         )}
@@ -101,7 +105,7 @@ export default function RegisterPage() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Maya Lin"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
           </div>
 
@@ -114,7 +118,7 @@ export default function RegisterPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="maya_sound"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
           </div>
 
@@ -127,7 +131,7 @@ export default function RegisterPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="maya@example.com"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
           </div>
 
@@ -140,7 +144,7 @@ export default function RegisterPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 chars with letter & number"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
           </div>
 
@@ -155,12 +159,12 @@ export default function RegisterPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repeat password"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
           </div>
 
-          {/* Live password validation checklist */}
-          <div className="rounded-xl bg-[#090710]/75 border border-white/[0.06] p-3 space-y-1 text-[11px]">
+          {/* Password validation checklist */}
+          <div className="rounded-xl bg-white/[0.025] p-3 space-y-1.5 text-[11px]">
             {[
               { ok: hasMinLen, text: 'At least 8 characters' },
               { ok: hasLetterAndNum, text: 'Contains both letters and numbers' },
@@ -168,11 +172,11 @@ export default function RegisterPage() {
             ].map((rule) => (
               <div
                 key={rule.text}
-                className={`flex items-center gap-2 ${
+                className={`flex items-center gap-2 leading-none ${
                   rule.ok ? 'text-emerald-400' : 'text-[#A196B5]'
                 }`}
               >
-                {rule.ok ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-40" />}
+                {rule.ok ? <Check className="w-3.5 h-3.5 shrink-0" /> : <X className="w-3.5 h-3.5 shrink-0 opacity-40" />}
                 <span>{rule.text}</span>
               </div>
             ))}
@@ -181,13 +185,14 @@ export default function RegisterPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm transition flex items-center justify-center gap-2 disabled:opacity-60 shadow-lg shadow-[#7C3AED]/25"
+            className="w-full py-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm leading-none transition flex items-center justify-center gap-2 disabled:opacity-60 tunify-btn-glow"
           >
             {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             ) : (
               <>
-                Create Account <ArrowRight className="w-4 h-4" />
+                <span>Create Account</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </>
             )}
           </button>

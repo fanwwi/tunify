@@ -4,10 +4,14 @@ import {
   ConflictException,
   BadRequestException,
   UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
-import { ReportTargetType } from '@prisma/client';
+import { ReportTargetType, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
+import { CACHE_TTL, UserCacheKeys } from '../../cache/cache.constants';
 import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -17,6 +21,8 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly audit: AuditService,
+    private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
   ) {}
 
   async getPublicProfile(username: string, viewerId?: string) {
@@ -152,11 +158,18 @@ export class UsersService {
   }
 
   async getPreferences(userId: string) {
-    return this.prisma.userPreference.upsert({
-      where: { userId },
-      update: {},
-      create: { userId },
+    const { value } = await this.cache.getOrSet({
+      key: UserCacheKeys.preferences(userId),
+      namespace: 'user',
+      ttlSeconds: CACHE_TTL.USER_PREFERENCES,
+      loader: () =>
+        this.prisma.userPreference.upsert({
+          where: { userId },
+          update: {},
+          create: { userId },
+        }),
     });
+    return value;
   }
 
   async updatePreferences(
@@ -174,11 +187,13 @@ export class UsersService {
       smartShuffleMode?: string;
     },
   ) {
-    return this.prisma.userPreference.upsert({
+    const updated = await this.prisma.userPreference.upsert({
       where: { userId },
       update: data,
       create: { userId, ...data },
     });
+    await this.invalidator.onPreferencesChanged(userId);
+    return updated;
   }
 
   async toggleFollowUser(followerId: string, targetUserId: string) {
@@ -231,6 +246,13 @@ export class UsersService {
   async deleteAccount(userId: string, password?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
+
+    if (user.role === Role.ADMIN) {
+      const adminCount = await this.prisma.user.count({ where: { role: Role.ADMIN } });
+      if (adminCount <= 1) {
+        throw new ForbiddenException('The sole administrator account cannot be deleted');
+      }
+    }
 
     if (user.passwordHash) {
       if (!password) {

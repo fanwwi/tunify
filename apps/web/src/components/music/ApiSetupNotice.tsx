@@ -1,37 +1,50 @@
 'use client';
 
 import React from 'react';
-import { AlertCircle, KeyRound } from 'lucide-react';
+import { getFriendlyMessage } from '@/lib/error-handler';
+import { useLocaleStore } from '@/store/locale-store';
 
 export function ApiSetupNotice({
   apiConfigured,
-  warning,
+  quotaExceeded,
+  errorCode,
+  staleFallback,
 }: {
   apiConfigured?: boolean;
+  quotaExceeded?: boolean;
+  errorCode?: string | null;
+  staleFallback?: boolean;
   warning?: string;
 }) {
-  if (apiConfigured !== false && !warning) return null;
+  const locale = useLocaleStore((s) => s.locale);
+  const isQuota = quotaExceeded || errorCode === 'QUOTA_EXCEEDED';
+  if (apiConfigured !== false && !isQuota && !staleFallback) return null;
+
+  const message = isQuota
+    ? getFriendlyMessage('quota_exceeded', locale)
+    : apiConfigured === false
+      ? getFriendlyMessage('server_unavailable', locale)
+      : getFriendlyMessage('music_load', locale);
+
+  const cachedBadge =
+    locale === 'en'
+      ? 'Saved results'
+      : locale === 'ky'
+        ? 'Сакталган жыйынтыктар'
+        : 'Сохранённые результаты';
 
   return (
-    <div className="rounded-2xl bg-[#171020] border border-[#A855F7]/35 p-4 flex items-start gap-3">
-      <div className="w-9 h-9 rounded-xl bg-[#7C3AED]/20 flex items-center justify-center shrink-0">
-        {apiConfigured === false ? (
-          <KeyRound className="w-4 h-4 text-[#D8B4FE]" />
-        ) : (
-          <AlertCircle className="w-4 h-4 text-amber-300" />
-        )}
-      </div>
-      <div className="space-y-1 text-xs">
-        <p className="font-semibold text-[#F7F4FF]">
-          {apiConfigured === false
-            ? 'YouTube Data API v3 Key Required for Live Discovery'
-            : 'YouTube API Status Notice'}
-        </p>
-        <p className="text-[#A196B5] leading-relaxed">
-          {warning ||
-            'Set YOUTUBE_API_KEY in apps/api/.env and restart the API server to load live global, Kyrgyz, Kazakh, and Central Asian music results.'}
-        </p>
-      </div>
+    <div
+      className={`rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+        isQuota ? 'bg-amber-500/[0.09] text-amber-200' : 'bg-[#7C3AED]/[0.12] text-[#D8B4FE]'
+      }`}
+    >
+      <p className="font-medium leading-snug">{message}</p>
+      {staleFallback && (
+        <span className="px-2.5 py-1 rounded-full bg-white/[0.07] text-[#F7F4FF] text-[10px] font-semibold leading-none">
+          {cachedBadge}
+        </span>
+      )}
     </div>
   );
 }

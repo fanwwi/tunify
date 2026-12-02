@@ -7,6 +7,7 @@ import { UserCheck, Play, ExternalLink, Loader2 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { SongRow } from '@/components/music/SongRow';
 import { ApiSetupNotice } from '@/components/music/ApiSetupNotice';
+import { ErrorState } from '@/components/ui/StateViews';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -21,11 +22,11 @@ function ChannelContent() {
 
   const { playSong } = usePlayerStore();
   const { user } = useAuthStore();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const queryClient = useQueryClient();
   const [following, setFollowing] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['yt-channel', channelId, fallbackName],
     queryFn: () =>
       apiFetch<{
@@ -57,8 +58,8 @@ function ChannelContent() {
       setFollowing(res.following);
       queryClient.invalidateQueries({ queryKey: ['library'] });
       toast(res.following ? `Saved ${artistName} to Favorite Artists` : 'Removed from Favorite Artists', 'success');
-    } catch {
-      toast('Could not update Favorite Artists', 'error');
+    } catch (err) {
+      notifyError(err, 'favorite_add');
     }
   };
 
@@ -125,7 +126,9 @@ function ChannelContent() {
 
       <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4 sm:p-5">
         <h2 className="text-sm font-bold text-[#F7F4FF] mb-3">Music Videos &amp; Tracks</h2>
-        {isLoading ? (
+        {isError ? (
+          <ErrorState error={error} context="music" onRetry={() => refetch()} compact />
+        ) : isLoading ? (
           <div className="py-12 flex items-center justify-center gap-2 text-xs text-[#A196B5]">
             <Loader2 className="w-4 h-4 animate-spin text-[#A855F7]" /> Loading artist tracks...
           </div>

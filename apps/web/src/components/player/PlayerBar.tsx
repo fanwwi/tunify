@@ -82,39 +82,37 @@ export function PlayerBar() {
 
   if (!currentSong) {
     return (
-      <div className="hidden md:flex fixed bottom-0 left-0 right-0 z-40 h-20 bg-[#171020]/95 border-t border-white/[0.07] backdrop-blur-2xl px-6 items-center justify-between text-xs text-[#A196B5]">
+      <div className="hidden md:flex fixed bottom-0 left-0 right-0 z-40 h-20 bg-[#120C1C]/90 backdrop-blur-2xl px-6 items-center justify-between text-xs text-[#A196B5] shadow-[0_-12px_40px_-20px_rgba(124,58,237,0.35)]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/30 flex items-center justify-center">
-            <Sparkles className="w-4 h-4 text-[#A855F7]" />
-          </div>
+          <FrequencyVisualizer playing={false} bars={4} height={14} />
           <div>
-            <div className="text-[#F7F4FF] font-semibold text-sm flex items-center gap-2">
-              <span>TUNIFY 5.0 Music Discovery</span>
-              <FrequencyVisualizer playing={false} bars={4} height={12} />
-            </div>
-            <p className="text-xs text-[#A196B5]">
-              Global &amp; Central Asian discovery powered by official YouTube IFrame Player
+            <p className="text-[#F7F4FF] font-semibold text-sm leading-tight">TUNIFY</p>
+            <p className="text-xs text-[#A196B5] mt-0.5">
+              Pick any track or launch Smart Shuffle
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={handleQuickSmartShuffle}
             disabled={startingSmart}
-            className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-[0_0_20px_-6px_rgba(124,58,237,0.8)]"
+            className="px-4 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-xs font-semibold leading-none transition inline-flex items-center gap-2 tunify-btn-glow"
           >
             {startingSmart ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
             ) : (
-              <Sparkles className="w-3.5 h-3.5" />
+              <Shuffle className="w-3.5 h-3.5 shrink-0" />
             )}
-            Smart Shuffle
+            <span>Smart Shuffle</span>
           </button>
           <button
+            type="button"
             onClick={() => toggleQueueOpen()}
-            className="px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#F7F4FF] text-xs font-medium transition flex items-center gap-1.5"
+            className="px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-[#F7F4FF] text-xs font-medium leading-none transition inline-flex items-center gap-2"
           >
-            <ListMusic className="w-3.5 h-3.5" /> Queue
+            <ListMusic className="w-3.5 h-3.5 shrink-0" />
+            <span>Queue</span>
           </button>
         </div>
       </div>
@@ -274,14 +272,15 @@ export function PlayerBar() {
       </div>
 
       {/* DESKTOP PERSISTENT PLAYER BAR (md+) */}
-      <footer className="hidden md:block fixed bottom-0 left-0 right-0 z-40 bg-[#171020]/95 border-t border-white/[0.08] backdrop-blur-2xl">
+      <footer className="hidden md:block fixed bottom-0 left-0 right-0 z-40 bg-[#120C1C]/92 backdrop-blur-2xl shadow-[0_-12px_40px_-18px_rgba(124,58,237,0.4)]">
         <div className="h-[84px] px-6 flex items-center justify-between gap-4">
           {/* Left: Song Info */}
           <div className="flex items-center gap-3 min-w-0 w-[30%]">
             <button
+              type="button"
               onClick={() => openFullScreen('player')}
               title="Expand theater & lyrics view"
-              className="relative group w-13 h-13 rounded-lg overflow-hidden shrink-0 border border-white/10"
+              className="relative group w-13 h-13 rounded-xl overflow-hidden shrink-0 shadow-[0_0_20px_-6px_rgba(168,85,247,0.5)]"
             >
               <img
                 src={currentSong.thumbnailUrl}

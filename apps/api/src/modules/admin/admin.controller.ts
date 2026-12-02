@@ -88,7 +88,32 @@ export class AdminController {
   }
 
   @Post('cache/clear')
-  clearCache(@CurrentUser() admin: AuthUser) {
-    return this.adminService.clearDiscoveryCache(admin.id);
+  clearAllPublicLegacy(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'public');
+  }
+
+  @Post('cache/clear-search')
+  clearSearchCache(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'search');
+  }
+
+  @Post('cache/clear-discovery')
+  clearDiscoveryCache(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'discovery');
+  }
+
+  @Post('cache/clear-recommendations')
+  clearRecommendationsCache(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'recommendations');
+  }
+
+  @Post('cache/clear-expired')
+  clearExpiredCache(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'expired');
+  }
+
+  @Post('cache/clear-public')
+  clearPublicCache(@CurrentUser() admin: AuthUser) {
+    return this.adminService.clearCacheScope(admin.id, 'public');
   }
 }

@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ContentStatus, ReportStatus, Role } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
 import { YouTubeService } from '../youtube/youtube.service';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
     private readonly youtube: YouTubeService,
   ) {}
 
@@ -26,6 +28,7 @@ export class AdminService {
       openReportsCount,
       storageAgg,
       youtubeQuota,
+      cacheAnalytics,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.playlist.count(),
@@ -37,6 +40,7 @@ export class AdminService {
       this.prisma.report.count({ where: { status: ReportStatus.OPEN } }),
       this.prisma.storageAsset.aggregate({ _sum: { sizeBytes: true }, _count: true }),
       this.youtube.getQuotaStatus(),
+      this.cache.getAnalytics(),
     ]);
 
     return {
@@ -52,7 +56,30 @@ export class AdminService {
         storageAssets: storageAgg._count,
         storageBytes: storageAgg._sum.sizeBytes ?? 0,
       },
+      // Real observed Google API telemetry (never fabricated official Google quota remaining)
+      googleApiTelemetry: {
+        serverKeyConfigured: youtubeQuota.configured,
+        dateKey: youtubeQuota.dateKey,
+        requestsSentToday: youtubeQuota.requestsToday,
+        estimatedUnitsSentToday: youtubeQuota.unitsUsed,
+        searchListCallsToday: youtubeQuota.searchQueriesUsed,
+        errors429Today: youtubeQuota.errors429Today,
+        quotaExhaustedToday: youtubeQuota.quotaExhaustedToday,
+        last429At: youtubeQuota.last429At,
+        methodBreakdown: youtubeQuota.methodBreakdown,
+        resetScheduleNote: youtubeQuota.quotaResetNote,
+      },
+      // TUNIFY's own internal safety guardrails (distinct from Google's official quota)
+      tunifyInternalLimits: {
+        configuredDailyBudget: youtubeQuota.dailyLimit,
+        safeSoftLimitUnits: youtubeQuota.softLimit,
+        safeSearchQueriesPerDayCap: youtubeQuota.searchQueriesLimit,
+        internalSearchBudgetRemaining: youtubeQuota.searchQueriesRemaining,
+        internalUnitsBudgetRemaining: youtubeQuota.remainingUnits,
+        softLimitActive: youtubeQuota.softLimitReached,
+      },
       youtubeQuota,
+      cacheAnalytics,
       infrastructure: {
         redisConnected: this.cache.isRedisConnected(),
       },
@@ -99,6 +126,25 @@ export class AdminService {
   ) {
     const user = await this.prisma.user.findUnique({ where: { id: targetUserId } });
     if (!user) throw new NotFoundException('User not found');
+
+    // Enforce strict Single-Admin policy:
+    // 1) Never allow promoting a second user to ADMIN.
+    // 2) Never allow demoting or deactivating the sole ADMIN account.
+    if (dto.role === Role.ADMIN && user.role !== Role.ADMIN) {
+      const existingAdmins = await this.prisma.user.count({ where: { role: Role.ADMIN } });
+      if (existingAdmins >= 1) {
+        throw new ForbiddenException('Only one administrator account is permitted in TUNIFY');
+      }
+    }
+    if (
+      user.role === Role.ADMIN &&
+      ((dto.role !== undefined && dto.role !== Role.ADMIN) || dto.isActive === false)
+    ) {
+      const existingAdmins = await this.prisma.user.count({ where: { role: Role.ADMIN } });
+      if (existingAdmins <= 1) {
+        throw new ForbiddenException('Cannot demote or deactivate the sole administrator account');
+      }
+    }
 
     const updated = await this.prisma.user.update({
       where: { id: targetUserId },
@@ -202,15 +248,29 @@ export class AdminService {
     return { items, total, page, limit };
   }
 
-  async clearDiscoveryCache(adminId: string) {
-    await this.cache.delByPrefix('discovery:');
-    await this.cache.delByPrefix('yt:search:');
-    await this.cache.delByPrefix('yt:popular:');
+  async clearCacheScope(
+    adminId: string,
+    scope: 'search' | 'discovery' | 'recommendations' | 'expired' | 'public',
+  ) {
+    let clearedEntries = 0;
+    if (scope === 'search') {
+      clearedEntries = await this.invalidator.clearSearchCache();
+    } else if (scope === 'discovery') {
+      clearedEntries = await this.invalidator.clearDiscoveryCache();
+    } else if (scope === 'recommendations') {
+      clearedEntries = await this.invalidator.clearRecommendationCache();
+    } else if (scope === 'expired') {
+      clearedEntries = await this.invalidator.clearExpiredCache();
+    } else {
+      clearedEntries = await this.invalidator.clearAllPublicCache();
+    }
+
     await this.audit.log({
       actorId: adminId,
-      action: 'ADMIN_CACHE_CLEARED',
+      action: `ADMIN_CACHE_CLEARED_${scope.toUpperCase()}`,
       entityType: 'Cache',
+      metadata: { scope, clearedEntries },
     });
-    return { cleared: true };
+    return { cleared: true, scope, clearedEntries };
   }
 }

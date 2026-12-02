@@ -21,7 +21,7 @@ export default function SongDetailPage() {
   const videoId = params.videoId;
   const { currentSong, isPlaying, playSong, togglePlay, openFullScreen } = usePlayerStore();
   const { user, likedTrackIds, toggleLikedTrackId } = useAuthStore();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const [playlistModal, setPlaylistModal] = useState(false);
 
   const { data } = useQuery({
@@ -62,6 +62,7 @@ export default function SongDetailPage() {
       toast('Sign in to save Favorite Songs', 'info');
       return;
     }
+    const wasLiked = isLiked;
     toggleLikedTrackId(videoId);
     try {
       const res = await apiFetch<{ liked: boolean }>(`/library/liked/${videoId}`, {
@@ -79,8 +80,9 @@ export default function SongDetailPage() {
       });
       toggleLikedTrackId(videoId, res.liked);
       toast(res.liked ? 'Saved to Favorite Songs' : 'Removed from Favorites', 'success');
-    } catch {
-      toggleLikedTrackId(videoId);
+    } catch (err) {
+      toggleLikedTrackId(videoId, wasLiked);
+      notifyError(err, wasLiked ? 'favorite_remove' : 'favorite_add');
     }
   };
 

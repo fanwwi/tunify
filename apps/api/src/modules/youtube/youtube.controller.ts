@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { YouTubeService } from './youtube.service';
+import { POPULAR_CACHE_TTL_SEC, YouTubeService } from './youtube.service';
 
 @ApiTags('YouTube Music API')
 @Controller('youtube')
@@ -19,7 +19,12 @@ export class YouTubeController {
     return {
       video: item || null,
       apiConfigured: quota.configured,
-      quotaExceeded: quota.softLimitReached,
+      quotaExceeded: quota.quotaExhaustedToday || quota.softLimitReached,
+      errorCode: !quota.configured
+        ? 'API_NOT_CONFIGURED'
+        : quota.quotaExhaustedToday
+          ? 'QUOTA_EXCEEDED'
+          : null,
     };
   }
 
@@ -27,13 +32,32 @@ export class YouTubeController {
   async getChannel(@Param('channelId') channelId: string, @Query('name') name?: string) {
     const channel = await this.youtube.getChannelSummary(channelId);
     const searchQuery = channel?.name || name || channelId;
-    const videos = searchQuery
-      ? await this.youtube.searchMusic({
-          query: `${searchQuery} official music`,
-          maxResults: 15,
-          cacheTtlSec: 30 * 60,
-        })
-      : null;
+
+    // First check already-cached candidate pool for this channel (0 search.list quota!)
+    const pooled = (await this.youtube.getCandidatePool(['all'])).filter(
+      (item) =>
+        item.channelId === channelId ||
+        (searchQuery && item.artist.toLowerCase().includes(searchQuery.toLowerCase())),
+    );
+
+    let videos = pooled;
+    let warning: string | undefined;
+    let errorCode: string | null = null;
+    let quotaExceeded = false;
+
+    if (videos.length < 4 && searchQuery) {
+      const searchRes = await this.youtube.searchMusic({
+        query: `${searchQuery} official music`,
+        maxResults: 12,
+        cacheTtlSec: POPULAR_CACHE_TTL_SEC, // 8h cache
+      });
+      if (searchRes.items.length > 0) {
+        videos = searchRes.items;
+      }
+      warning = searchRes.warning;
+      errorCode = searchRes.errorCode;
+      quotaExceeded = searchRes.quotaExceeded;
+    }
 
     return {
       channel:
@@ -45,9 +69,11 @@ export class YouTubeController {
               youtubeChannelUrl: `https://www.youtube.com/channel/${channelId}`,
             }
           : null),
-      videos: videos?.items || [],
+      videos,
       apiConfigured: this.youtube.isConfigured(),
-      warning: videos?.warning,
+      quotaExceeded,
+      errorCode,
+      warning,
     };
   }
 }

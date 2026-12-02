@@ -5,7 +5,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Music2, Languages, RotateCcw, Maximize2, Plus, X } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
+import { useLocaleStore } from '@/store/locale-store';
 import { apiFetch } from '@/lib/api';
+import { getFriendlyMessage } from '@/lib/error-handler';
 import { useToast } from '@/components/providers/ToastProvider';
 import type { VideoLyricsPayload } from '@/types';
 
@@ -31,7 +33,8 @@ export function LyricsPanel({
 }) {
   const { currentTime, requestSeek } = usePlayerStore();
   const { user } = useAuthStore();
-  const { toast } = useToast();
+  const locale = useLocaleStore((s) => s.locale);
+  const { toast, notifyError } = useToast();
   const queryClient = useQueryClient();
 
   const [selectedLangId, setSelectedLangId] = useState<string>('');
@@ -121,7 +124,7 @@ export function LyricsPanel({
       setLyricsText('');
       queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
     } catch (err) {
-      toast((err as Error).message || 'Could not submit lyrics', 'error');
+      notifyError(err, 'lyrics');
     } finally {
       setSubmitting(false);
     }
@@ -234,7 +237,9 @@ export function LyricsPanel({
           <div className="w-14 h-14 rounded-2xl bg-white/[0.05] border border-white/10 flex items-center justify-center mb-4">
             <Music2 className="w-6 h-6 text-[#A855F7]/80" />
           </div>
-          <p className="text-base font-semibold text-[#F7F4FF]">Lyrics Unavailable</p>
+          <p className="text-base font-semibold text-[#F7F4FF]">
+            {getFriendlyMessage('lyrics_unavailable', locale)}
+          </p>
           <p className="text-xs text-[#A196B5] mt-1.5 max-w-xs leading-relaxed">
             TUNIFY only displays licensed or rights-holder-authorized lyrics (supporting Kyrgyz,
             Kazakh, Russian, and English with LRC sync).

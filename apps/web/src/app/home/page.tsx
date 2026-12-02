@@ -3,12 +3,15 @@
 import React from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Compass, Flame, Sparkles, UserCheck, Disc3 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { SongCard } from '@/components/music/SongCard';
 import { SmartShuffleLauncher } from '@/components/music/SmartShuffleLauncher';
 import { ApiSetupNotice } from '@/components/music/ApiSetupNotice';
+import { ErrorState } from '@/components/ui/StateViews';
 import { useAuthStore } from '@/store/auth-store';
+import { useLocaleStore } from '@/store/locale-store';
+import { getFriendlyMessage } from '@/lib/error-handler';
 import { apiFetch } from '@/lib/api';
 import type { DiscoveryCategory, YouTubeArtistSummary, YouTubeSong } from '@/types';
 
@@ -21,6 +24,9 @@ function getGreeting(): string {
 
 interface HomeFeedResponse {
   apiConfigured: boolean;
+  quotaExceeded?: boolean;
+  errorCode?: string | null;
+  staleFallback?: boolean;
   warning?: string;
   updatedAt: string;
   sections: {
@@ -36,22 +42,28 @@ interface HomeFeedResponse {
 
 export default function HomePage() {
   const { user } = useAuthStore();
+  const locale = useLocaleStore((s) => s.locale);
 
-  const { data: home, isLoading } = useQuery({
+  const { data: home, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['discovery-home'],
     queryFn: () => apiFetch<HomeFeedResponse>('/discovery/home'),
+    staleTime: 30 * 60 * 1000,
   });
 
   const { data: recommended } = useQuery({
     queryKey: ['recommended-for-you', user?.id],
     queryFn: () =>
       apiFetch<{ items: YouTubeSong[]; warning?: string }>('/smart-shuffle/recommended-for-you?limit=8'),
+    staleTime: 20 * 60 * 1000,
+    enabled: Boolean(home),
   });
 
   const { data: discoverWeekly } = useQuery({
     queryKey: ['discover-weekly', user?.id],
     queryFn: () =>
       apiFetch<{ items: YouTubeSong[]; subtitle?: string }>('/smart-shuffle/discover-weekly?limit=8'),
+    staleTime: 20 * 60 * 1000,
+    enabled: Boolean(home),
   });
 
   const renderSongGrid = (
@@ -71,9 +83,10 @@ export default function HomePage() {
           </div>
           <Link
             href={href}
-            className="text-xs font-semibold text-[#D8B4FE] hover:text-white inline-flex items-center gap-1 shrink-0 transition"
+            className="text-xs font-medium text-[#D8B4FE] hover:text-white inline-flex items-center gap-1.5 leading-none shrink-0 transition"
           >
-            See all <ArrowRight className="w-3.5 h-3.5" />
+            <span>See all</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -87,14 +100,11 @@ export default function HomePage() {
 
   return (
     <AppShell>
-      <div className="space-y-8">
-        {/* Greeting Header */}
+      <div className="space-y-9">
+        {/* Clean Greeting Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A855F7]">
-              TUNIFY 5.0 • Global Music Discovery
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] mt-1">
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF] tracking-tight">
               {getGreeting()}
               {user?.profile?.displayName ? `, ${user.profile.displayName}` : ''}
             </h1>
@@ -102,35 +112,39 @@ export default function HomePage() {
           <div className="flex items-center gap-2">
             <Link
               href="/popular"
-              className="px-3.5 py-2 rounded-full bg-[#171020] hover:bg-white/10 border border-white/[0.08] text-xs font-medium text-[#D8B4FE] inline-flex items-center gap-1.5 transition"
+              className="px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#D8B4FE] inline-flex items-center transition"
             >
-              <Flame className="w-3.5 h-3.5 text-[#A855F7]" /> Popular Charts
+              Popular Charts
             </Link>
             <Link
               href="/explore"
-              className="px-3.5 py-2 rounded-full bg-[#171020] hover:bg-white/10 border border-white/[0.08] text-xs font-medium text-[#F7F4FF] inline-flex items-center gap-1.5 transition"
+              className="px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#F7F4FF] inline-flex items-center transition"
             >
-              <Compass className="w-3.5 h-3.5 text-[#A855F7]" /> All Regions
+              All Regions
             </Link>
           </div>
         </div>
 
-        {/* Transparent API Setup / Quota Notice if needed */}
-        <ApiSetupNotice apiConfigured={home?.apiConfigured} warning={home?.warning} />
+        <ApiSetupNotice
+          apiConfigured={home?.apiConfigured}
+          quotaExceeded={home?.quotaExceeded}
+          errorCode={home?.errorCode}
+          staleFallback={home?.staleFallback}
+        />
 
-        {/* Smart Shuffle Hero Launcher */}
         <SmartShuffleLauncher />
 
-        {/* Quick Regional & Genre Discovery Cards (always interactive — lazy load on click!) */}
+        {/* Quick Regional & Genre Discovery Cards */}
         {home?.featuredCategories && home.featuredCategories.length > 0 && (
-          <section className="space-y-3">
+          <section className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#F7F4FF]">Browse Music Worlds</h2>
+              <h2 className="text-lg font-bold text-[#F7F4FF] tracking-tight">Browse Worlds</h2>
               <Link
                 href="/explore"
-                className="text-xs font-semibold text-[#D8B4FE] hover:text-white inline-flex items-center gap-1"
+                className="text-xs font-medium text-[#D8B4FE] hover:text-white inline-flex items-center gap-1.5 leading-none transition"
               >
-                48+ Categories <ArrowRight className="w-3.5 h-3.5" />
+                <span>All Categories</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -138,17 +152,20 @@ export default function HomePage() {
                 <Link
                   key={cat.slug}
                   href={`/explore?category=${cat.slug}`}
-                  className="group rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] hover:border-[#7C3AED]/50 p-3.5 transition flex flex-col justify-between min-h-[86px]"
+                  className="group rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] p-4 transition flex flex-col justify-between min-h-[82px]"
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: cat.accentColor }}
+                    className="w-2 h-2 rounded-full"
+                    style={{
+                      backgroundColor: cat.accentColor,
+                      boxShadow: `0 0 12px ${cat.accentColor}`,
+                    }}
                   />
                   <div className="mt-3">
-                    <p className="text-xs font-bold text-[#F7F4FF] group-hover:text-[#D8B4FE] truncate">
+                    <p className="text-xs font-semibold text-[#F7F4FF] group-hover:text-[#D8B4FE] truncate">
                       {cat.title}
                     </p>
-                    <p className="text-[10px] text-[#A196B5] truncate">{cat.groupTitle}</p>
+                    <p className="text-[11px] text-[#A196B5] truncate mt-0.5">{cat.groupTitle}</p>
                   </div>
                 </Link>
               ))}
@@ -161,52 +178,47 @@ export default function HomePage() {
             {Array.from({ length: 8 }).map((_, i) => (
               <div
                 key={i}
-                className="h-56 rounded-2xl bg-[#171020] border border-white/[0.05] animate-pulse"
+                className="h-56 rounded-2xl bg-white/[0.03] animate-pulse"
               />
             ))}
           </div>
         )}
 
-        {/* Made For You / Recommended For You */}
         {renderSongGrid(
           'Made For You',
-          'Personalized recommendations powered by your TUNIFY Taste Profile',
+          'Personalized recommendations based on your taste',
           recommended?.items,
           '/smart-shuffle',
           'smart_shuffle',
         )}
 
-        {/* Global Trending */}
         {renderSongGrid(
           'Global Trending',
-          'Popular music videos trending worldwide on YouTube',
+          'Popular music trending worldwide',
           home?.sections?.globalTrending,
           '/popular?chart=worldwide',
           'popular',
         )}
 
-        {/* Kyrgyz Music */}
         {renderSongGrid(
           'Kyrgyz Music',
-          'Kyrgyz pop, rap, folk, traditional komuz & new releases from Kyrgyzstan',
+          'Kyrgyz pop, rap, folk, and new releases',
           home?.sections?.kyrgyzMusic,
           '/explore?group=kyrgyz',
           'discovery',
         )}
 
-        {/* Kazakh Music */}
         {renderSongGrid(
           'Kazakh Music',
-          'Q-Pop, Kazakh hip-hop, indie & trending hits from Kazakhstan',
+          'Q-Pop, Kazakh hip-hop, indie, and trending hits',
           home?.sections?.kazakhMusic,
           '/explore?group=kazakh',
           'discovery',
         )}
 
-        {/* Central Asian Discoveries */}
         {renderSongGrid(
           'Central Asian Discoveries',
-          'Uzbek, Tajik, Turkish & regional Central Asian highlights',
+          'Uzbek, Tajik, Turkish, and regional highlights',
           home?.sections?.centralAsianDiscoveries,
           '/explore?group=central_asia',
           'discovery',
@@ -215,24 +227,22 @@ export default function HomePage() {
         {/* Popular Artists */}
         {home?.sections?.popularArtists && home.sections.popularArtists.length > 0 && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] flex items-center gap-2">
-                  <UserCheck className="w-5 h-5 text-[#A855F7]" /> Popular Artists &amp; Channels
-                </h2>
-                <p className="text-xs text-[#A196B5] mt-0.5">
-                  Artists featured across global and regional discovery feeds
-                </p>
-              </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] tracking-tight">
+                Popular Artists
+              </h2>
+              <p className="text-xs text-[#A196B5] mt-0.5">
+                Featured across global and regional feeds
+              </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
               {home.sections.popularArtists.slice(0, 6).map((artist) => (
                 <Link
                   key={artist.channelId}
                   href={`/channel/${artist.channelId}?name=${encodeURIComponent(artist.name)}`}
-                  className="group rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.06] hover:border-[#7C3AED]/40 p-4 text-center transition"
+                  className="group rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-4 text-center transition"
                 >
-                  <div className="w-20 h-20 mx-auto rounded-full overflow-hidden border-2 border-[#7C3AED]/30 mb-3 bg-[#090710]">
+                  <div className="w-20 h-20 mx-auto rounded-full overflow-hidden mb-3 bg-[#0D0916] shadow-[0_0_24px_-8px_rgba(168,85,247,0.45)]">
                     {artist.thumbnailUrl ? (
                       <img
                         src={artist.thumbnailUrl}
@@ -246,39 +256,37 @@ export default function HomePage() {
                     )}
                   </div>
                   <p className="text-xs font-semibold text-[#F7F4FF] truncate">{artist.name}</p>
-                  <p className="text-[10px] text-[#A196B5] mt-0.5">YouTube Artist</p>
                 </Link>
               ))}
             </div>
           </section>
         )}
 
-        {/* New Releases */}
         {renderSongGrid(
           'New Releases',
-          'Fresh official music videos & recent premieres',
+          'Fresh official music videos and premieres',
           home?.sections?.newReleases,
           '/explore?category=new-music',
           'discovery',
         )}
 
-        {/* Discover Weekly */}
         {discoverWeekly?.items && discoverWeekly.items.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-[#A855F7]" /> Discover Weekly
+                <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] tracking-tight">
+                  Discover Weekly
                 </h2>
                 <p className="text-xs text-[#A196B5] mt-0.5">
-                  {discoverWeekly.subtitle || 'New artists & songs selected for you'}
+                  {discoverWeekly.subtitle || 'New artists and songs selected for you'}
                 </p>
               </div>
               <Link
                 href="/library"
-                className="text-xs font-semibold text-[#D8B4FE] hover:text-white inline-flex items-center gap-1"
+                className="text-xs font-medium text-[#D8B4FE] hover:text-white inline-flex items-center gap-1.5 leading-none transition"
               >
-                Open Library <ArrowRight className="w-3.5 h-3.5" />
+                <span>Open Library</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -294,18 +302,16 @@ export default function HomePage() {
           </section>
         )}
 
+        {isError && (
+          <ErrorState error={error} context="music" onRetry={() => refetch()} isRetrying={isFetching} />
+        )}
+
         {!isLoading &&
+          !isError &&
           (!home?.sections?.globalTrending?.length && !home?.sections?.kyrgyzMusic?.length) && (
-            <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-8 text-center space-y-3">
-              <Disc3 className="w-10 h-10 text-[#A855F7] mx-auto" />
-              <h3 className="text-base font-bold text-[#F7F4FF]">
-                Ready for Live YouTube Music Discovery
-              </h3>
-              <p className="text-xs text-[#A196B5] max-w-md mx-auto leading-relaxed">
-                Configure <code className="text-[#D8B4FE]">YOUTUBE_API_KEY</code> in{' '}
-                <code className="text-[#D8B4FE]">apps/api/.env</code> to load live Global Trending,
-                Kyrgyz Music, Kazakh Music, Central Asian Discoveries, and personalized Smart
-                Shuffle queues.
+            <div className="rounded-3xl bg-white/[0.025] p-10 text-center">
+              <p className="text-sm font-medium text-[#A196B5]">
+                {getFriendlyMessage('music_load', locale)}
               </p>
             </div>
           )}

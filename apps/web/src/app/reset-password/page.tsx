@@ -10,7 +10,7 @@ import { TunifyWordmark } from '@/components/brand/TunifyBrand';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const [step, setStep] = useState<'request' | 'confirm'>('request');
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
@@ -37,7 +37,7 @@ export default function ResetPasswordPage() {
       toast(res.message, 'info');
       setStep('confirm');
     } catch (err) {
-      toast((err as Error).message, 'error');
+      notifyError(err, 'auth_reset');
     } finally {
       setLoading(false);
     }
@@ -55,7 +55,7 @@ export default function ResetPasswordPage() {
       toast('Password updated! You can now sign in.', 'success');
       router.push('/login');
     } catch (err) {
-      toast((err as Error).message, 'error');
+      notifyError(err, 'auth_reset');
     } finally {
       setLoading(false);
     }
@@ -70,20 +70,20 @@ export default function ResetPasswordPage() {
             'radial-gradient(600px circle at 50% 0%, rgba(124, 58, 237, 0.16), transparent 70%)',
         }}
       />
-      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#171020] border border-[#D8B4FE]/[0.1] p-8 shadow-2xl shadow-black/60">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-[#140E1F]/90 backdrop-blur-2xl p-8 tunify-glow-soft">
         <Link href="/" className="flex justify-center mb-6">
-          <TunifyWordmark size="md" showSlogan />
+          <TunifyWordmark size="md" />
         </Link>
 
         <h1 className="text-xl font-bold text-center text-[#F7F4FF] mb-1">Reset Password</h1>
         <p className="text-xs text-[#A196B5] text-center mb-6">
           {step === 'request'
-            ? 'Enter your account email to generate a secure reset token.'
+            ? 'Enter your account email to generate a reset token.'
             : 'Enter your reset token and choose a new password.'}
         </p>
 
         {devToken && (
-          <div className="mb-4 p-3 rounded-xl bg-[#7C3AED]/15 border border-[#A855F7]/30 text-xs text-[#D8B4FE] break-all">
+          <div className="mb-4 p-3 rounded-xl bg-[#7C3AED]/15 text-xs text-[#D8B4FE] break-all">
             <strong>Development Reset Token:</strong> {devToken}
           </div>
         )}
@@ -96,14 +96,15 @@ export default function ResetPasswordPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-[#7C3AED]/25"
+              className="w-full py-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm leading-none transition flex items-center justify-center gap-2 tunify-btn-glow"
             >
-              <KeyRound className="w-4 h-4" /> Request Reset Token
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span>Request Reset Token</span>
             </button>
           </form>
         ) : (
@@ -113,7 +114,7 @@ export default function ResetPasswordPage() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Reset token"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
             <input
               type="password"
@@ -122,12 +123,12 @@ export default function ResetPasswordPage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="New password (min 8 characters)"
-              className="w-full px-4 py-3 rounded-xl bg-[#090710] border border-white/10 text-sm text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
+              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] focus:bg-white/[0.06] text-sm text-[#F7F4FF] focus:outline-none focus:ring-1 focus:ring-[#A855F7]/60 transition"
             />
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm transition shadow-lg shadow-[#7C3AED]/25"
+              className="w-full py-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] font-semibold text-sm leading-none transition tunify-btn-glow"
             >
               Update Password
             </button>

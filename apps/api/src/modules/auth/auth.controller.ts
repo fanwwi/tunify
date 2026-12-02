@@ -15,6 +15,7 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { Role } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import {
@@ -40,8 +41,10 @@ export class AuthController {
     private readonly config: ConfigService,
   ) {}
 
-  private setAuthCookies(res: Response, accessToken: string, refreshToken: string, ttlDays = 7) {
-    const secure = this.config.get<string>('NODE_ENV') === 'production';
+  private setAuthCookies(res: Response, accessToken: string, refreshToken: string, ttlDays = 30) {
+    const secure =
+      this.config.get<string>('NODE_ENV') === 'production' ||
+      this.config.get<string>('COOKIE_SECURE') === 'true';
     res.cookie(ACCESS_COOKIE_NAME, accessToken, {
       httpOnly: true,
       sameSite: 'lax',
@@ -56,6 +59,12 @@ export class AuthController {
       path: '/api/auth',
       maxAge: ttlDays * 24 * 60 * 60 * 1000,
     });
+  }
+
+  private getDefaultRouteForRole(role: Role): string {
+    if (role === Role.ADMIN) return '/admin';
+    if (role === Role.ARTIST) return '/profile';
+    return '/home';
   }
 
   private clearAuthCookies(res: Response) {
@@ -126,6 +135,19 @@ export class AuthController {
     const token = dto.refreshToken || req.cookies?.[REFRESH_COOKIE_NAME];
     this.clearAuthCookies(res);
     return this.authService.logout(token);
+  }
+
+  @Post('logout-all')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async logoutAll(
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.clearAuthCookies(res);
+    return this.authService.logoutAll(user.id, { ipAddress: req.ip });
   }
 
   @Get('me')
@@ -216,6 +238,7 @@ export class AuthController {
     });
     this.setAuthCookies(res, result.accessToken, result.refreshToken, result.ttlDays);
     const frontendUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:3000');
-    res.redirect(`${frontendUrl}/home?oauth=success`);
+    const targetRoute = this.getDefaultRouteForRole(result.user.role);
+    res.redirect(`${frontendUrl}${targetRoute}?oauth=success`);
   }
 }

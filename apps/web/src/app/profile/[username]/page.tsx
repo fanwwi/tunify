@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserPlus, UserCheck, ListMusic } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { ErrorState } from '@/components/ui/StateViews';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -31,10 +32,10 @@ interface PublicProfile {
 export default function PublicUserProfilePage() {
   const params = useParams<{ username: string }>();
   const { user } = useAuthStore();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: profile, isLoading } = useQuery({
+  const { data: profile, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['public-profile', params.username],
     queryFn: () => apiFetch<PublicProfile>(`/users/${params.username}`),
   });
@@ -51,7 +52,7 @@ export default function PublicUserProfilePage() {
       queryClient.invalidateQueries({ queryKey: ['public-profile', params.username] });
       toast(res.following ? `Following ${profile.displayName}` : 'Unfollowed user', 'success');
     } catch (err) {
-      toast((err as Error).message, 'error');
+      notifyError(err, 'profile');
     }
   };
 
@@ -59,6 +60,8 @@ export default function PublicUserProfilePage() {
     <AppShell>
       {isLoading ? (
         <div className="py-20 text-center text-sm text-[#A196B5]">Loading profile...</div>
+      ) : isError ? (
+        <ErrorState error={error} context="profile" onRetry={() => refetch()} />
       ) : !profile ? (
         <div className="py-20 text-center text-sm text-[#A196B5]">User not found.</div>
       ) : (

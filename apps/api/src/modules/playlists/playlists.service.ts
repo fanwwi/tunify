@@ -6,6 +6,9 @@ import {
 } from '@nestjs/common';
 import { Role, VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
+import { CACHE_TTL, UserCacheKeys } from '../../cache/cache.constants';
 import { StorageService } from '../../storage/storage.service';
 import { YouTubeService } from '../youtube/youtube.service';
 import { PlaylistsGateway } from './playlists.gateway';
@@ -33,6 +36,8 @@ export class PlaylistsService {
     private readonly storage: StorageService,
     private readonly youtube: YouTubeService,
     private readonly gateway: PlaylistsGateway,
+    private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
   ) {}
 
   async listPublic(page = 1, limit = 20) {
@@ -58,6 +63,13 @@ export class PlaylistsService {
   }
 
   async getDetail(idOrSlugOrCode: string, viewer?: AuthUser) {
+    const viewerScope = viewer ? `u:${viewer.id}` : 'anon';
+    const cacheKey = UserCacheKeys.playlistDetail(idOrSlugOrCode, viewerScope);
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
+      namespace: 'user',
+    });
+    if (cached) return cached as never;
+
     const playlist = await this.prisma.playlist.findFirst({
       where: {
         OR: [
@@ -136,7 +148,7 @@ export class PlaylistsService {
       },
     }));
 
-    return {
+    const detail = {
       ...playlist,
       items: mappedItems,
       isOwner: viewer?.id === playlist.ownerId,
@@ -147,6 +159,18 @@ export class PlaylistsService {
           viewer?.role === Role.ADMIN),
       isFollowing,
     };
+
+    await this.cache.set(
+      UserCacheKeys.playlistDetail(playlist.id, viewerScope),
+      detail,
+      CACHE_TTL.PLAYLIST_DETAIL,
+      'user',
+    );
+    if (idOrSlugOrCode !== playlist.id) {
+      await this.cache.set(cacheKey, detail, CACHE_TTL.PLAYLIST_DETAIL, 'user');
+    }
+
+    return detail;
   }
 
   async create(
@@ -158,7 +182,7 @@ export class PlaylistsService {
       isCollaborative?: boolean;
     },
   ) {
-    return this.prisma.playlist.create({
+    const created = await this.prisma.playlist.create({
       data: {
         title: dto.title.trim(),
         slug: slugify(dto.title, true),
@@ -172,6 +196,8 @@ export class PlaylistsService {
         _count: { select: { items: true, followers: true } },
       },
     });
+    await this.invalidator.onPlaylistListChanged(userId, created.id);
+    return created;
   }
 
   private assertOwnerOrAdmin(playlist: { ownerId: string }, user: AuthUser) {
@@ -220,6 +246,7 @@ export class PlaylistsService {
     });
 
     this.gateway.broadcastUpdate(playlistId, 'playlist:updated', updated);
+    await this.invalidator.onPlaylistListChanged(playlist.ownerId, playlistId);
     return updated;
   }
 
@@ -241,6 +268,7 @@ export class PlaylistsService {
     });
 
     this.gateway.broadcastUpdate(playlistId, 'playlist:updated', updated);
+    await this.invalidator.onPlaylistListChanged(playlist.ownerId, playlistId);
     return { coverUrl: asset.url, playlist: updated };
   }
 
@@ -250,6 +278,7 @@ export class PlaylistsService {
     this.assertOwnerOrAdmin(playlist, user);
 
     await this.prisma.playlist.delete({ where: { id: playlistId } });
+    await this.invalidator.onPlaylistListChanged(playlist.ownerId, playlistId);
     return { deleted: true };
   }
 
@@ -321,6 +350,7 @@ export class PlaylistsService {
     }
 
     this.gateway.broadcastUpdate(playlistId, 'playlist:track_added', entry);
+    await this.invalidator.onPlaylistItemsChanged(playlistId, user.id);
     return entry;
   }
 
@@ -331,6 +361,7 @@ export class PlaylistsService {
 
     await this.prisma.playlistItem.deleteMany({ where: { playlistId, videoId } });
     this.gateway.broadcastUpdate(playlistId, 'playlist:track_removed', { playlistId, videoId });
+    await this.invalidator.onPlaylistItemsChanged(playlistId, user.id);
     return { removed: true };
   }
 
@@ -349,6 +380,7 @@ export class PlaylistsService {
     );
 
     this.gateway.broadcastUpdate(playlistId, 'playlist:reordered', { playlistId, videoIds });
+    await this.invalidator.onPlaylistItemsChanged(playlistId, user.id);
     return { reordered: true };
   }
 
@@ -364,10 +396,12 @@ export class PlaylistsService {
 
     if (existing) {
       await this.prisma.playlistFollower.delete({ where: { id: existing.id } });
+      await this.invalidator.onPlaylistListChanged(userId, playlistId);
       return { following: false };
     }
 
     await this.prisma.playlistFollower.create({ data: { userId, playlistId } });
+    await this.invalidator.onPlaylistListChanged(userId, playlistId);
     return { following: true };
   }
 }

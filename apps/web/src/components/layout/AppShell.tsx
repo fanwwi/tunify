@@ -12,7 +12,7 @@ import {
   Heart,
   BarChart3,
   Flame,
-  Sparkles,
+  Shuffle,
   ShieldCheck,
   Settings,
   User as UserIcon,
@@ -22,8 +22,10 @@ import {
   Download,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
+import { useLocaleStore, type AppLocale } from '@/store/locale-store';
 import { usePlayerStore } from '@/store/player-store';
 import { apiFetch } from '@/lib/api';
+import { UI_LABELS } from '@/lib/error-handler';
 import { PlayerBar } from '@/components/player/PlayerBar';
 import { QueueDrawer } from '@/components/player/QueueDrawer';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -35,8 +37,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, clearAuth } = useAuthStore();
+  const { locale, setLocale } = useLocaleStore();
+  const labels = UI_LABELS[locale] || UI_LABELS.ru;
   const { queueOpen, lyricsOpen, currentSong } = usePlayerStore();
-  const { toast } = useToast();
+  const { toast, notifyError } = useToast();
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [canInstallPwa, setCanInstallPwa] = useState(false);
 
@@ -83,8 +87,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['library'] });
       toast('Playlist created', 'success');
       router.push(`/playlists/${created.id}`);
-    } catch {
-      toast('Failed to create playlist', 'error');
+    } catch (err) {
+      notifyError(err, 'playlist_create');
     } finally {
       setCreatingPlaylist(false);
     }
@@ -94,41 +98,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     await apiFetch('/auth/logout', { method: 'POST', body: JSON.stringify({}) }).catch(() => {});
     clearAuth();
     queryClient.clear();
-    toast('Signed out of TUNIFY', 'info');
+    toast(labels.signedOut, 'info');
     router.push('/');
   };
 
   const navPrimary = [
     { href: '/home', label: 'Home', icon: Home },
-    { href: '/smart-shuffle', label: 'Smart Shuffle', icon: Sparkles },
-    { href: '/popular', label: 'Popular & Trending', icon: Flame },
-    { href: '/explore', label: 'Explore Regions', icon: Compass },
-    { href: '/search', label: 'Global Search', icon: Search },
+    { href: '/smart-shuffle', label: 'Smart Shuffle', icon: Shuffle },
+    { href: '/popular', label: 'Popular', icon: Flame },
+    { href: '/explore', label: 'Explore', icon: Compass },
+    { href: '/search', label: 'Search', icon: Search },
   ];
 
   const navLibrary = [
-    { href: '/library', label: 'Your Library', icon: Library },
-    { href: '/liked', label: 'Favorite Songs', icon: Heart },
-    { href: '/history', label: 'Taste & History', icon: BarChart3 },
+    { href: '/library', label: 'Library', icon: Library },
+    { href: '/liked', label: 'Favorites', icon: Heart },
+    { href: '/history', label: 'History', icon: BarChart3 },
   ];
 
   return (
     <div className="min-h-screen bg-[#090710] text-[#F7F4FF] flex w-full max-w-full overflow-x-hidden relative">
-      {/* Subtle Neon Violet Ambient Lighting */}
+      {/* Soft Neon Violet Ambient Glow */}
       <div
-        className="pointer-events-none fixed top-0 left-1/4 w-[520px] h-[320px] rounded-full opacity-[0.08] blur-[120px] z-0"
-        style={{ background: 'radial-gradient(circle, #7C3AED 0%, transparent 72%)' }}
+        className="pointer-events-none fixed -top-28 left-1/3 w-[680px] h-[360px] rounded-full opacity-[0.14] blur-[140px] z-0"
+        style={{ background: 'radial-gradient(circle, #7C3AED 0%, #A855F7 42%, transparent 72%)' }}
+      />
+      <div
+        className="pointer-events-none fixed bottom-0 right-1/4 w-[480px] h-[240px] rounded-full opacity-[0.07] blur-[130px] z-0"
+        style={{ background: 'radial-gradient(circle, #A855F7 0%, transparent 72%)' }}
       />
 
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex fixed top-0 left-0 bottom-20 w-64 bg-[#171020] border-r border-white/[0.06] flex-col z-30">
-        <div className="px-5 pt-6 pb-5">
-          <Link href="/home" className="inline-block">
-            <TunifyWordmark size="md" showSlogan />
+      {/* Minimalist Left Sidebar */}
+      <aside className="hidden md:flex fixed top-0 left-0 bottom-20 w-60 bg-[#0F0A18]/90 backdrop-blur-2xl flex-col z-30">
+        <div className="px-5 pt-6 pb-6">
+          <Link href="/home" className="inline-flex items-center">
+            <TunifyWordmark size="md" />
           </Link>
         </div>
 
-        <nav className="px-3 space-y-1">
+        <nav className="px-3 space-y-0.5">
           {navPrimary.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -136,24 +144,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium leading-none transition ${
                   active
-                    ? 'bg-[#7C3AED]/20 text-[#D8B4FE] shadow-[inset_2px_0_0_0_#A855F7]'
+                    ? 'bg-[#7C3AED]/20 text-[#F7F4FF] shadow-[0_0_24px_-8px_rgba(168,85,247,0.75)]'
                     : 'text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.04]'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? 'text-[#A855F7]' : ''}`} />
-                {item.label}
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#A855F7]' : ''}`} />
+                <span className="leading-none">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="mt-5 px-3">
-          <p className="px-3.5 mb-2 text-[11px] font-semibold uppercase tracking-widest text-[#A196B5]/60">
+        <div className="mt-6 px-3">
+          <p className="px-3.5 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#A196B5]/50">
             Personal
           </p>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {navLibrary.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
@@ -161,30 +169,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition ${
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium leading-none transition ${
                     active
-                      ? 'bg-[#7C3AED]/20 text-[#D8B4FE]'
+                      ? 'bg-[#7C3AED]/20 text-[#F7F4FF] shadow-[0_0_24px_-8px_rgba(168,85,247,0.75)]'
                       : 'text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.04]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? 'text-[#A855F7]' : ''}`} />
-                  {item.label}
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#A855F7]' : ''}`} />
+                  <span className="leading-none">{item.label}</span>
                 </Link>
               );
             })}
           </div>
         </div>
 
-        <div className="mt-5 px-3 flex-1 overflow-y-auto">
+        <div className="mt-6 px-3 flex-1 overflow-y-auto">
           <div className="flex items-center justify-between px-3.5 mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-widest text-[#A196B5]/60">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#A196B5]/50">
               Playlists
             </span>
             <button
+              type="button"
               onClick={handleCreateQuickPlaylist}
               disabled={creatingPlaylist}
               title="Create playlist"
-              className="p-1 rounded-md text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/5 transition"
+              className="p-1 rounded-md text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/[0.05] transition inline-flex items-center justify-center"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -194,86 +203,98 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={pl.id}
                 href={`/playlists/${pl.id}`}
-                className={`flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg text-xs transition truncate ${
+                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs leading-none transition ${
                   pathname === `/playlists/${pl.id}`
-                    ? 'text-[#D8B4FE] bg-white/[0.05]'
-                    : 'text-[#A196B5] hover:text-[#F7F4FF]'
+                    ? 'text-[#F7F4FF] bg-white/[0.06]'
+                    : 'text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.03]'
                 }`}
               >
                 <ListMusic className="w-3.5 h-3.5 shrink-0 opacity-60" />
-                <span className="truncate">{pl.title}</span>
+                <span className="truncate leading-normal">{pl.title}</span>
               </Link>
             ))}
           </div>
         </div>
 
-        <div className="p-3 border-t border-white/[0.06] space-y-1">
+        <div className="p-3 space-y-1">
           {canInstallPwa && (
             <button
+              type="button"
               onClick={handleInstallPwa}
-              className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-[#D8B4FE] bg-[#7C3AED]/15 hover:bg-[#7C3AED]/25 transition"
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-medium leading-none text-[#D8B4FE] bg-[#7C3AED]/15 hover:bg-[#7C3AED]/25 transition"
             >
-              <Download className="w-3.5 h-3.5 text-[#A855F7]" /> Install TUNIFY App
+              <Download className="w-3.5 h-3.5 text-[#A855F7] shrink-0" />
+              <span>Install App</span>
             </button>
           )}
           {user?.role === 'ADMIN' && (
             <Link
               href="/admin"
-              className={`flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium transition ${
+              className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-medium leading-none transition ${
                 pathname === '/admin'
                   ? 'bg-[#7C3AED]/20 text-[#D8B4FE]'
                   : 'text-amber-300/90 hover:text-amber-200 hover:bg-amber-500/10'
               }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5" /> Admin Dashboard
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Admin</span>
             </Link>
           )}
-          <p className="px-3.5 pt-1 text-[10px] text-[#A196B5]/60">
-            Powered by YouTube Data API &amp; Official IFrame Player
-          </p>
         </div>
       </aside>
 
       {/* Main Content Wrapper */}
       <div
-        className={`relative z-10 flex-1 flex flex-col min-w-0 w-full md:pl-64 transition-all duration-300 ${
+        className={`relative z-10 flex-1 flex flex-col min-w-0 w-full md:pl-60 transition-all duration-300 ${
           queueOpen || lyricsOpen ? 'lg:pr-96' : ''
         }`}
       >
-        {/* Top Sticky Header */}
-        <header className="sticky top-0 z-20 h-14 md:h-16 px-3 sm:px-4 md:px-8 flex items-center justify-between gap-2 bg-[#090710]/85 backdrop-blur-xl border-b border-white/[0.06] pt-safe">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link href="/home" className="md:hidden shrink-0">
+        {/* Minimalist Top Bar */}
+        <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 md:px-10 flex items-center justify-between gap-3 bg-[#090710]/75 backdrop-blur-xl pt-safe">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/home" className="md:hidden shrink-0 inline-flex items-center">
               <TunifyWordmark size="sm" />
             </Link>
 
             <button
+              type="button"
               onClick={() => router.push('/search')}
-              className="hidden sm:flex items-center gap-2.5 w-56 md:w-72 lg:w-96 px-4 py-2 rounded-full bg-[#171020] border border-white/[0.07] text-xs text-[#A196B5] hover:border-[#7C3AED]/50 transition text-left"
+              className="hidden sm:inline-flex items-center gap-2.5 w-60 md:w-72 lg:w-96 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.07] text-xs text-[#A196B5] transition text-left leading-none"
             >
               <Search className="w-3.5 h-3.5 text-[#A855F7] shrink-0" />
-              <span className="truncate">Search global, Kyrgyz, Kazakh songs, artists, videos...</span>
+              <span className="truncate leading-normal">Search songs, artists, videos...</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <select
+              aria-label="Language"
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as AppLocale)}
+              className="hidden sm:block rounded-full bg-white/[0.04] hover:bg-white/[0.07] px-3 py-1.5 text-[11px] font-semibold text-[#D8B4FE] focus:outline-none cursor-pointer transition"
+            >
+              <option value="ru" className="bg-[#171020]">RU</option>
+              <option value="en" className="bg-[#171020]">EN</option>
+              <option value="ky" className="bg-[#171020]">KY</option>
+            </select>
+
             <Link
               href="/smart-shuffle"
-              className="md:hidden p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20"
+              className="md:hidden p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20 inline-flex items-center justify-center"
               title="Smart Shuffle"
             >
-              <Sparkles className="w-4 h-4" />
+              <Shuffle className="w-4 h-4" />
             </Link>
             <Link
               href="/popular"
-              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE]"
+              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] inline-flex items-center justify-center"
               title="Popular"
             >
               <Flame className="w-4 h-4" />
             </Link>
             <Link
               href="/explore"
-              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE]"
+              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] inline-flex items-center justify-center"
               title="Explore"
             >
               <Compass className="w-4 h-4" />
@@ -283,14 +304,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <Link
                   href="/settings"
-                  className="p-2 rounded-full text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/5 transition"
+                  className="p-2 rounded-full text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.05] transition inline-flex items-center justify-center"
                   title="Settings"
                 >
                   <Settings className="w-4 h-4" />
                 </Link>
                 <Link
                   href="/profile"
-                  className="flex items-center gap-2 pl-1 pr-2 sm:pr-3 py-1 rounded-full bg-[#171020] border border-white/[0.08] hover:border-[#7C3AED]/50 transition"
+                  className="inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] transition"
                 >
                   <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#A855F7] overflow-hidden flex items-center justify-center text-xs font-bold text-[#F7F4FF] shrink-0">
                     {user.profile?.avatarUrl ? (
@@ -299,14 +320,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       (user.profile?.displayName || user.email).slice(0, 1).toUpperCase()
                     )}
                   </div>
-                  <span className="hidden sm:inline text-xs font-medium text-[#F7F4FF] max-w-[110px] truncate">
+                  <span className="hidden sm:inline text-xs font-medium text-[#F7F4FF] max-w-[110px] truncate leading-none">
                     {user.profile?.displayName || user.email}
                   </span>
                 </Link>
                 <button
+                  type="button"
                   onClick={handleLogout}
                   title="Sign out"
-                  className="hidden sm:inline-flex p-2 rounded-full text-[#A196B5] hover:text-rose-400 hover:bg-white/5 transition"
+                  className="hidden sm:inline-flex items-center justify-center p-2 rounded-full text-[#A196B5] hover:text-rose-400 hover:bg-white/[0.05] transition"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -315,13 +337,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <Link
                   href="/login"
-                  className="px-3 py-2 rounded-full text-xs font-medium text-[#F7F4FF] hover:text-[#D8B4FE] transition"
+                  className="px-3.5 py-2 rounded-full text-xs font-medium text-[#D8B4FE] hover:text-white transition leading-none inline-flex items-center"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
-                  className="px-4 py-2 rounded-full text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition shadow-[0_0_20px_-6px_rgba(124,58,237,0.7)]"
+                  className="px-4 py-2 rounded-full text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition tunify-btn-glow leading-none inline-flex items-center"
                 >
                   Sign Up
                 </Link>
@@ -332,9 +354,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Content */}
         <main
-          className={`flex-1 px-3 sm:px-4 md:px-8 pt-5 md:pt-6 ${
+          className={`flex-1 px-4 sm:px-6 md:px-10 pt-4 md:pt-6 ${
             currentSong ? 'pb-60 md:pb-32' : 'pb-24 md:pb-28'
-          } max-w-[1600px] w-full mx-auto min-w-0`}
+          } max-w-[1480px] w-full mx-auto min-w-0`}
         >
           {children}
         </main>
@@ -349,7 +371,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090710]/95 border-t border-white/[0.08] backdrop-blur-2xl pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090710]/95 backdrop-blur-2xl pb-safe"
       >
         <div className="h-[58px] flex items-center justify-around px-1">
           {[
@@ -366,11 +388,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-0.5 min-w-[60px] min-h-[44px] text-[10px] font-medium transition ${
+                className={`flex flex-col items-center justify-center gap-1 min-w-[60px] min-h-[44px] text-[10px] font-medium leading-none transition ${
                   active ? 'text-[#D8B4FE]' : 'text-[#A196B5]'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${active ? 'text-[#A855F7] stroke-[2.3]' : ''}`} />
+                <Icon className={`w-5 h-5 shrink-0 ${active ? 'text-[#A855F7] stroke-[2.2]' : ''}`} />
                 <span>{item.label}</span>
               </Link>
             );

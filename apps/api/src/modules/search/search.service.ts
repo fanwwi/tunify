@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
+import { CacheInvalidatorService } from '../../cache/cache-invalidator.service';
+import { CACHE_TTL, UserCacheKeys } from '../../cache/cache.constants';
 import { YouTubeService } from '../youtube/youtube.service';
 import { DISCOVERY_CATEGORIES } from '../discovery/discovery-categories';
 import { YouTubeArtistSummary, YouTubeMusicItem } from '../youtube/youtube.types';
@@ -23,6 +26,8 @@ export class SearchService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly youtube: YouTubeService,
+    private readonly cache: CacheService,
+    private readonly invalidator: CacheInvalidatorService,
   ) {}
 
   async search(params: {
@@ -51,9 +56,9 @@ export class SearchService {
         c.groupTitle.toLowerCase().includes(qLower),
     ).slice(0, 10);
 
-    if (!query) {
+    if (query.length < 2) {
       return {
-        query: '',
+        query,
         songs: [] as YouTubeMusicItem[],
         artists: [] as YouTubeArtistSummary[],
         albums: [],
@@ -63,8 +68,10 @@ export class SearchService {
         pagination: { nextPageToken: null, prevPageToken: null, totalResults: 0 },
         fetchedAt: new Date().toISOString(),
         cached: false,
+        staleFallback: false,
         apiConfigured: this.youtube.isConfigured(),
         quotaExceeded: false,
+        errorCode: null,
       };
     }
 
@@ -151,6 +158,11 @@ export class SearchService {
             results: ytRes.items.length,
           },
         })
+        .then(() => {
+          if (params.userId) {
+            return this.invalidator.onSearchHistoryChanged(params.userId);
+          }
+        })
         .catch(() => {});
     }
 
@@ -169,8 +181,10 @@ export class SearchService {
       },
       fetchedAt: ytRes.fetchedAt,
       cached: ytRes.cached,
+      staleFallback: ytRes.staleFallback || false,
       apiConfigured: ytRes.apiConfigured,
       quotaExceeded: ytRes.quotaExceeded,
+      errorCode: ytRes.errorCode,
       warning: ytRes.warning,
     };
   }
@@ -217,28 +231,37 @@ export class SearchService {
   }
 
   async getRecentSearches(userId: string) {
-    const rows = await this.prisma.searchHistory.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-      select: { id: true, query: true, regionCode: true, language: true, createdAt: true },
-    });
+    const { value } = await this.cache.getOrSet({
+      key: UserCacheKeys.searchHistory(userId),
+      namespace: 'user',
+      ttlSeconds: CACHE_TTL.USER_SEARCH_HISTORY,
+      loader: async () => {
+        const rows = await this.prisma.searchHistory.findMany({
+          where: { userId },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+          select: { id: true, query: true, regionCode: true, language: true, createdAt: true },
+        });
 
-    const seen = new Set<string>();
-    const unique = [];
-    for (const row of rows) {
-      const key = row.query.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        unique.push(row);
-      }
-      if (unique.length >= 12) break;
-    }
-    return { items: unique };
+        const seen = new Set<string>();
+        const unique = [];
+        for (const row of rows) {
+          const key = row.query.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(row);
+          }
+          if (unique.length >= 12) break;
+        }
+        return { items: unique };
+      },
+    });
+    return value;
   }
 
   async clearRecentSearches(userId: string) {
     await this.prisma.searchHistory.deleteMany({ where: { userId } });
+    await this.invalidator.onSearchHistoryChanged(userId);
     return { cleared: true };
   }
 
