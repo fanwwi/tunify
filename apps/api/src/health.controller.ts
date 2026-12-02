@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PrismaService } from './prisma/prisma.service';
 import { CacheService } from './cache/cache.service';
+import { YouTubeService } from './modules/youtube/youtube.service';
 
 @ApiTags('Health')
 @Controller('health')
@@ -9,21 +10,29 @@ export class HealthController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
+    private readonly youtube: YouTubeService,
   ) {}
 
   @Get()
   async check() {
-    const [trackCount, artistCount] = await Promise.all([
-      this.prisma.track.count(),
-      this.prisma.artist.count(),
+    const [usersCount, playlistsCount, favoritesCount, youtubeQuota] = await Promise.all([
+      this.prisma.user.count(),
+      this.prisma.playlist.count(),
+      this.prisma.favoriteSong.count(),
+      this.youtube.getQuotaStatus(),
     ]);
     return {
       status: 'ok',
-      service: 'SONORA API',
+      service: 'TUNIFY 5.0 API',
       timestamp: new Date().toISOString(),
       database: 'connected',
       redis: this.cache.isRedisConnected() ? 'connected' : 'in-memory-fallback',
-      catalog: { tracks: trackCount, artists: artistCount },
+      youtube: youtubeQuota,
+      stats: {
+        users: usersCount,
+        playlists: playlistsCount,
+        favoriteSongs: favoritesCount,
+      },
     };
   }
 }

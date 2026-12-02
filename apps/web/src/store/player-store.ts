@@ -1,15 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Track } from '@/types';
+import type { SmartShuffleMode, YouTubeSong } from '@/types';
+import { apiFetch } from '@/lib/api';
 
 export type RepeatMode = 'off' | 'all' | 'one';
-export type FullScreenTab = 'artwork' | 'lyrics' | 'video';
+export type FullScreenTab = 'player' | 'lyrics';
 
 interface PlayerState {
-  currentTrack: Track | null;
-  queue: Track[];
+  currentSong: YouTubeSong | null;
+  queue: YouTubeSong[];
   queueIndex: number;
-  recentTracks: Track[];
+  recentSongs: YouTubeSong[];
   isPlaying: boolean;
   isBuffering: boolean;
   error: string | null;
@@ -19,6 +20,10 @@ interface PlayerState {
   muted: boolean;
   shuffle: boolean;
   repeatMode: RepeatMode;
+  smartShuffleActive: boolean;
+  smartShuffleMode: SmartShuffleMode;
+  smartShuffleGenre: string | null;
+  smartShuffleLoading: boolean;
   queueOpen: boolean;
   lyricsOpen: boolean;
   fullScreenOpen: boolean;
@@ -27,7 +32,13 @@ interface PlayerState {
   contextType: string;
   contextId: string | null;
 
-  playTrack: (track: Track, queue?: Track[], context?: { type?: string; id?: string }) => void;
+  playSong: (
+    song: YouTubeSong,
+    queue?: YouTubeSong[],
+    context?: { type?: string; id?: string; smartShuffleMode?: SmartShuffleMode; genre?: string },
+  ) => void;
+  startSmartShuffle: (mode?: SmartShuffleMode, genre?: string) => Promise<{ ok: boolean; warning?: string }>;
+  extendSmartShuffleQueue: () => Promise<void>;
   togglePlay: () => void;
   setPlaying: (val: boolean) => void;
   setBuffering: (val: boolean) => void;
@@ -35,14 +46,14 @@ interface PlayerState {
   setProgress: (currentTime: number, duration?: number) => void;
   requestSeek: (seconds: number) => void;
   clearSeekRequest: () => void;
-  nextTrack: () => void;
+  nextTrack: (manualSkip?: boolean) => void;
   prevTrack: () => void;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
-  addToQueue: (track: Track) => void;
-  playNext: (track: Track) => void;
+  addToQueue: (song: YouTubeSong) => void;
+  playNext: (song: YouTubeSong) => void;
   removeFromQueue: (index: number) => void;
   moveQueueItem: (from: number, to: number) => void;
   clearUpcomingQueue: () => void;
@@ -51,16 +62,53 @@ interface PlayerState {
   openFullScreen: (tab?: FullScreenTab) => void;
   closeFullScreen: () => void;
   setFullScreenTab: (tab: FullScreenTab) => void;
-  syncExternalPlayback: (track: Track, positionSec: number, isPlaying: boolean) => void;
+  dismissCurrentRecommendation: () => void;
+}
+
+function reportPlaybackInteraction(
+  song: YouTubeSong,
+  eventType: 'PLAY' | 'COMPLETE' | 'SKIP' | 'REPLAY' | 'DISLIKE',
+  extra?: {
+    positionMs?: number;
+    durationPlayed?: number;
+    contextType?: string;
+    contextId?: string | null;
+    smartShuffleMode?: string | null;
+  },
+) {
+  apiFetch('/playback/event', {
+    method: 'POST',
+    body: JSON.stringify({
+      videoId: song.videoId,
+      eventType,
+      positionMs: extra?.positionMs ?? 0,
+      durationMs: (song.durationSec || 0) * 1000,
+      durationPlayed: extra?.durationPlayed ?? 0,
+      title: song.title,
+      artist: song.artist,
+      channelId: song.channelId,
+      channelTitle: song.channelTitle,
+      thumbnailUrl: song.thumbnailUrl,
+      durationSec: song.durationSec,
+      genre: song.genre || undefined,
+      countryCode: song.countryCode || undefined,
+      language: song.language || undefined,
+      category: song.category || undefined,
+      contentType: song.contentType,
+      contextType: extra?.contextType || 'player',
+      contextId: extra?.contextId || undefined,
+      smartShuffleMode: extra?.smartShuffleMode || undefined,
+    }),
+  }).catch(() => {});
 }
 
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
-      currentTrack: null,
+      currentSong: null,
       queue: [],
       queueIndex: -1,
-      recentTracks: [],
+      recentSongs: [],
       isPlaying: false,
       isBuffering: false,
       error: null,
@@ -70,44 +118,120 @@ export const usePlayerStore = create<PlayerState>()(
       muted: false,
       shuffle: false,
       repeatMode: 'off',
+      smartShuffleActive: false,
+      smartShuffleMode: 'my_taste',
+      smartShuffleGenre: null,
+      smartShuffleLoading: false,
       queueOpen: false,
       lyricsOpen: false,
       fullScreenOpen: false,
-      fullScreenTab: 'artwork',
+      fullScreenTab: 'player',
       seekRequest: null,
-      contextType: 'catalog',
+      contextType: 'discovery',
       contextId: null,
 
-      playTrack: (track, providedQueue, context) => {
+      playSong: (song, providedQueue, context) => {
         const state = get();
-        const queue = providedQueue && providedQueue.length > 0 ? providedQueue : [track];
-        const idx = queue.findIndex((t) => t.id === track.id);
+        const isReplay = state.recentSongs.some((s) => s.videoId === song.videoId);
+        const queue = providedQueue && providedQueue.length > 0 ? providedQueue : [song];
+        const idx = queue.findIndex((s) => s.videoId === song.videoId);
         const queueIndex = idx >= 0 ? idx : 0;
-        const normalizedQueue = idx >= 0 ? queue : [track, ...queue];
+        const normalizedQueue = idx >= 0 ? queue : [song, ...queue];
 
         const recent = [
-          track,
-          ...state.recentTracks.filter((t) => t.id !== track.id),
-        ].slice(0, 25);
+          song,
+          ...state.recentSongs.filter((s) => s.videoId !== song.videoId),
+        ].slice(0, 30);
+
+        const isSmart = Boolean(context?.smartShuffleMode);
 
         set({
-          currentTrack: track,
+          currentSong: song,
           queue: normalizedQueue,
           queueIndex,
-          recentTracks: recent,
+          recentSongs: recent,
           isPlaying: true,
           isBuffering: true,
           error: null,
           currentTime: 0,
-          duration: track.duration || 0,
-          contextType: context?.type || 'catalog',
+          duration: song.durationSec || 0,
+          contextType: context?.type || (isSmart ? 'smart_shuffle' : 'discovery'),
           contextId: context?.id || null,
+          smartShuffleActive: isSmart ? true : context?.type === 'smart_shuffle',
+          smartShuffleMode: context?.smartShuffleMode || state.smartShuffleMode,
+          smartShuffleGenre: context?.genre ?? (isSmart ? null : state.smartShuffleGenre),
+        });
+
+        reportPlaybackInteraction(song, isReplay ? 'REPLAY' : 'PLAY', {
+          contextType: context?.type || 'discovery',
+          contextId: context?.id,
+          smartShuffleMode: context?.smartShuffleMode,
         });
       },
 
+      startSmartShuffle: async (mode = 'my_taste', genre) => {
+        set({ smartShuffleLoading: true, smartShuffleMode: mode, smartShuffleGenre: genre || null });
+        try {
+          const qs = new URLSearchParams({ mode, limit: '20' });
+          if (genre) qs.set('genre', genre);
+          const data = await apiFetch<{
+            items: YouTubeSong[];
+            warning?: string;
+            apiConfigured: boolean;
+          }>(`/smart-shuffle/generate?${qs.toString()}`);
+
+          if (data.items && data.items.length > 0) {
+            get().playSong(data.items[0], data.items, {
+              type: 'smart_shuffle',
+              smartShuffleMode: mode,
+              genre,
+            });
+            set({ smartShuffleLoading: false, smartShuffleActive: true, shuffle: true });
+            return { ok: true, warning: data.warning };
+          }
+          set({ smartShuffleLoading: false });
+          return {
+            ok: false,
+            warning:
+              data.warning || 'No tracks returned for Smart Shuffle. Check YouTube API configuration.',
+          };
+        } catch {
+          set({ smartShuffleLoading: false });
+          return { ok: false, warning: 'Failed to generate Smart Shuffle queue.' };
+        }
+      },
+
+      extendSmartShuffleQueue: async () => {
+        const state = get();
+        if (!state.smartShuffleActive || state.smartShuffleLoading) return;
+        set({ smartShuffleLoading: true });
+        try {
+          const excludeVideoIds = state.queue.map((s) => s.videoId).slice(-40);
+          const data = await apiFetch<{ items: YouTubeSong[] }>('/smart-shuffle/next', {
+            method: 'POST',
+            body: JSON.stringify({
+              mode: state.smartShuffleMode,
+              genre: state.smartShuffleGenre || undefined,
+              excludeVideoIds,
+            }),
+          });
+          if (data.items?.length) {
+            const existing = new Set(get().queue.map((s) => s.videoId));
+            const additions = data.items.filter((i) => !existing.has(i.videoId));
+            if (additions.length > 0) {
+              set((s) => ({ queue: [...s.queue, ...additions] }));
+            }
+          }
+        } catch {
+          // ignore silent background refill errors
+        } finally {
+          set({ smartShuffleLoading: false });
+        }
+      },
+
       togglePlay: () => {
-        const { currentTrack, isPlaying } = get();
-        if (!currentTrack) return;
+        const { currentSong, isPlaying } = get();
+        if (!currentSong) return;
         set({ isPlaying: !isPlaying, error: null });
       },
 
@@ -128,17 +252,39 @@ export const usePlayerStore = create<PlayerState>()(
         set({ seekRequest: Math.max(0, seconds), currentTime: Math.max(0, seconds) }),
       clearSeekRequest: () => set({ seekRequest: null }),
 
-      nextTrack: () => {
-        const { queue, queueIndex, shuffle, repeatMode, currentTrack, recentTracks } = get();
+      nextTrack: (manualSkip = false) => {
+        const state = get();
+        const {
+          queue,
+          queueIndex,
+          shuffle,
+          repeatMode,
+          currentSong,
+          currentTime,
+          duration,
+          recentSongs,
+          smartShuffleActive,
+          smartShuffleMode,
+        } = state;
         if (queue.length === 0) return;
 
-        if (repeatMode === 'one' && currentTrack) {
+        // Report skip signal when manually skipped early (< 80% complete)
+        if (manualSkip && currentSong && (duration === 0 || currentTime < duration * 0.8)) {
+          reportPlaybackInteraction(currentSong, 'SKIP', {
+            positionMs: Math.round(currentTime * 1000),
+            durationPlayed: Math.round(currentTime),
+            contextType: state.contextType,
+            smartShuffleMode: smartShuffleActive ? smartShuffleMode : null,
+          });
+        }
+
+        if (repeatMode === 'one' && currentSong && !manualSkip) {
           set({ seekRequest: 0, currentTime: 0, isPlaying: true });
           return;
         }
 
         let nextIdx: number;
-        if (shuffle && queue.length > 1) {
+        if (shuffle && !smartShuffleActive && queue.length > 1) {
           do {
             nextIdx = Math.floor(Math.random() * queue.length);
           } while (nextIdx === queueIndex);
@@ -157,20 +303,31 @@ export const usePlayerStore = create<PlayerState>()(
 
         const next = queue[nextIdx];
         if (!next) return;
+
         set({
-          currentTrack: next,
+          currentSong: next,
           queueIndex: nextIdx,
-          recentTracks: [next, ...recentTracks.filter((t) => t.id !== next.id)].slice(0, 25),
+          recentSongs: [next, ...recentSongs.filter((s) => s.videoId !== next.videoId)].slice(0, 30),
           isPlaying: true,
           isBuffering: true,
           error: null,
           currentTime: 0,
-          duration: next.duration || 0,
+          duration: next.durationSec || 0,
         });
+
+        reportPlaybackInteraction(next, 'PLAY', {
+          contextType: state.contextType,
+          smartShuffleMode: smartShuffleActive ? smartShuffleMode : null,
+        });
+
+        // Auto-extend Smart Shuffle when approaching end of queue
+        if (smartShuffleActive && queue.length - nextIdx <= 3) {
+          get().extendSmartShuffleQueue();
+        }
       },
 
       prevTrack: () => {
-        const { currentTime, queue, queueIndex, repeatMode, recentTracks } = get();
+        const { currentTime, queue, queueIndex, repeatMode, recentSongs } = get();
         if (currentTime > 3) {
           set({ seekRequest: 0, currentTime: 0 });
           return;
@@ -183,14 +340,14 @@ export const usePlayerStore = create<PlayerState>()(
         const prev = queue[prevIdx];
         if (!prev) return;
         set({
-          currentTrack: prev,
+          currentSong: prev,
           queueIndex: prevIdx,
-          recentTracks: [prev, ...recentTracks.filter((t) => t.id !== prev.id)].slice(0, 25),
+          recentSongs: [prev, ...recentSongs.filter((s) => s.videoId !== prev.videoId)].slice(0, 30),
           isPlaying: true,
           isBuffering: true,
           error: null,
           currentTime: 0,
-          duration: prev.duration || 0,
+          duration: prev.durationSec || 0,
         });
       },
 
@@ -206,34 +363,36 @@ export const usePlayerStore = create<PlayerState>()(
             s.repeatMode === 'off' ? 'all' : s.repeatMode === 'all' ? 'one' : 'off',
         })),
 
-      addToQueue: (track) =>
+      addToQueue: (song) =>
         set((s) => {
-          if (!s.currentTrack) {
+          if (!s.currentSong) {
             return {
-              currentTrack: track,
-              queue: [track],
+              currentSong: song,
+              queue: [song],
               queueIndex: 0,
               isPlaying: true,
-              duration: track.duration || 0,
+              duration: song.durationSec || 0,
             };
           }
-          return { queue: [...s.queue, track] };
+          if (s.queue.some((q) => q.videoId === song.videoId)) return s;
+          return { queue: [...s.queue, song] };
         }),
 
-      playNext: (track) =>
+      playNext: (song) =>
         set((s) => {
-          if (!s.currentTrack) {
+          if (!s.currentSong) {
             return {
-              currentTrack: track,
-              queue: [track],
+              currentSong: song,
+              queue: [song],
               queueIndex: 0,
               isPlaying: true,
-              duration: track.duration || 0,
+              duration: song.durationSec || 0,
             };
           }
-          const nextQueue = [...s.queue];
-          nextQueue.splice(s.queueIndex + 1, 0, track);
-          return { queue: nextQueue };
+          const nextQueue = s.queue.filter((q) => q.videoId !== song.videoId);
+          const curIdx = nextQueue.findIndex((q) => q.videoId === s.currentSong?.videoId);
+          nextQueue.splice(curIdx + 1, 0, song);
+          return { queue: nextQueue, queueIndex: curIdx };
         }),
 
       removeFromQueue: (index) =>
@@ -259,8 +418,8 @@ export const usePlayerStore = create<PlayerState>()(
 
       clearUpcomingQueue: () =>
         set((s) => {
-          if (!s.currentTrack) return { queue: [], queueIndex: -1 };
-          return { queue: [s.currentTrack], queueIndex: 0 };
+          if (!s.currentSong) return { queue: [], queueIndex: -1 };
+          return { queue: [s.currentSong], queueIndex: 0, smartShuffleActive: false };
         }),
 
       toggleQueueOpen: (open) =>
@@ -275,40 +434,40 @@ export const usePlayerStore = create<PlayerState>()(
           return { lyricsOpen: next, queueOpen: next ? false : s.queueOpen };
         }),
 
-      openFullScreen: (tab = 'artwork') =>
+      openFullScreen: (tab = 'player') =>
         set({ fullScreenOpen: true, fullScreenTab: tab }),
 
       closeFullScreen: () => set({ fullScreenOpen: false }),
 
       setFullScreenTab: (fullScreenTab) => set({ fullScreenTab }),
 
-      syncExternalPlayback: (track, positionSec, isPlaying) => {
-        const state = get();
-        const trackChanged = state.currentTrack?.id !== track.id;
-        set({
-          currentTrack: track,
-          queue: trackChanged ? [track] : state.queue,
-          queueIndex: trackChanged ? 0 : state.queueIndex,
-          isPlaying,
-          error: null,
-          duration: track.duration || state.duration,
-          seekRequest: positionSec,
-          currentTime: positionSec,
-        });
+      dismissCurrentRecommendation: () => {
+        const { currentSong, smartShuffleMode } = get();
+        if (!currentSong) return;
+        reportPlaybackInteraction(currentSong, 'DISLIKE', { smartShuffleMode });
+        apiFetch('/smart-shuffle/feedback', {
+          method: 'POST',
+          body: JSON.stringify({
+            videoId: currentSong.videoId,
+            mode: smartShuffleMode,
+            action: 'DISMISSED',
+          }),
+        }).catch(() => {});
+        get().nextTrack(true);
       },
     }),
     {
-      name: 'sonora-player-v1',
+      name: 'tunify-player-v5',
       partialize: (state) => ({
-        currentTrack: state.currentTrack,
-        queue: state.queue.slice(0, 50),
+        currentSong: state.currentSong,
+        queue: state.queue.slice(0, 40),
         queueIndex: state.queueIndex,
-        recentTracks: state.recentTracks.slice(0, 20),
+        recentSongs: state.recentSongs.slice(0, 20),
         volume: state.volume,
         muted: state.muted,
         shuffle: state.shuffle,
         repeatMode: state.repeatMode,
-        currentTime: state.currentTime,
+        smartShuffleMode: state.smartShuffleMode,
       }),
     },
   ),

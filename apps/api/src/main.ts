@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const logger = new Logger('SONORA-API');
+  const logger = new Logger('TUNIFY-API');
   const app = await NestFactory.create(AppModule);
 
   app.setGlobalPrefix('api');
@@ -24,8 +24,7 @@ async function bootstrap() {
     origin: [frontendUrl, 'http://localhost:3000', 'http://127.0.0.1:3000'],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Range'],
-    exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   app.useGlobalPipes(
@@ -37,9 +36,11 @@ async function bootstrap() {
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('SONORA Music Streaming API')
-    .setDescription('Fullstack REST API for SONORA Music Streaming Platform')
-    .setVersion('1.0.0')
+    .setTitle('TUNIFY 5.0 — Global Music Discovery & Smart Shuffle API')
+    .setDescription(
+      'REST API for TUNIFY 5.0 powered by YouTube Data API v3, Personal Taste Profile, and Smart Shuffle',
+    )
+    .setVersion('5.0.0')
     .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
@@ -47,7 +48,7 @@ async function bootstrap() {
 
   const port = parseInt(process.env.PORT || '4000', 10);
   await app.listen(port);
-  logger.log(`SONORA API running on http://localhost:${port}/api`);
+  logger.log(`TUNIFY 5.0 API running on http://localhost:${port}/api`);
   logger.log(`Swagger API docs available at http://localhost:${port}/api/docs`);
 }
 

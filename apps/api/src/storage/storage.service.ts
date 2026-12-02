@@ -17,18 +17,6 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 
-const ALLOWED_AUDIO_MIMES = new Set([
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/ogg',
-  'audio/wav',
-  'audio/x-wav',
-  'audio/flac',
-  'audio/aac',
-  'audio/mp4',
-  'audio/webm',
-]);
-
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -37,7 +25,6 @@ const ALLOWED_IMAGE_MIMES = new Set([
   'image/gif',
 ]);
 
-const MAX_AUDIO_BYTES = 50 * 1024 * 1024; // 50MB
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB
 
 @Injectable()
@@ -54,9 +41,8 @@ export class StorageService {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
   ) {
-    this.driver = (this.config.get<string>('STORAGE_DRIVER', 'local') === 's3'
-      ? 's3'
-      : 'local');
+    this.driver =
+      this.config.get<string>('STORAGE_DRIVER', 'local') === 's3' ? 's3' : 'local';
     this.localBasePath = path.resolve(
       process.cwd(),
       this.config.get<string>('LOCAL_STORAGE_PATH', './uploads'),
@@ -64,7 +50,7 @@ export class StorageService {
     this.apiPublicUrl = this.config
       .get<string>('API_PUBLIC_URL', 'http://localhost:4000')
       .replace(/\/$/, '');
-    this.s3Bucket = this.config.get<string>('S3_BUCKET', 'sonora-media');
+    this.s3Bucket = this.config.get<string>('S3_BUCKET', 'tunify-images');
     this.s3PublicUrl = this.config
       .get<string>('S3_PUBLIC_URL', '')
       .replace(/\/$/, '');
@@ -82,48 +68,37 @@ export class StorageService {
           secretAccessKey: this.config.get<string>('S3_SECRET_ACCESS_KEY', ''),
         },
       });
-      this.logger.log(`Storage configured with S3 driver (bucket: ${this.s3Bucket})`);
+      this.logger.log(`Image storage configured with S3 driver (bucket: ${this.s3Bucket})`);
     } else {
-      this.logger.log(`Storage configured with LOCAL fallback at ${this.localBasePath}`);
+      this.logger.log(`Image storage configured with LOCAL driver at ${this.localBasePath}`);
     }
   }
 
-  validateFile(file: Express.Multer.File, kind: 'audio' | 'image') {
+  validateImageFile(file: Express.Multer.File) {
     if (!file) throw new BadRequestException('File is required');
-
-    if (kind === 'audio') {
-      if (!ALLOWED_AUDIO_MIMES.has(file.mimetype)) {
-        throw new BadRequestException(
-          `Unsupported audio format: ${file.mimetype}. Allowed: MP3, OGG, WAV, FLAC, AAC, MP4, WebM`,
-        );
-      }
-      if (file.size > MAX_AUDIO_BYTES) {
-        throw new BadRequestException('Audio file exceeds maximum size of 50MB');
-      }
-    } else {
-      if (!ALLOWED_IMAGE_MIMES.has(file.mimetype)) {
-        throw new BadRequestException(
-          `Unsupported image format: ${file.mimetype}. Allowed: JPEG, PNG, WebP, GIF`,
-        );
-      }
-      if (file.size > MAX_IMAGE_BYTES) {
-        throw new BadRequestException('Image file exceeds maximum size of 8MB');
-      }
+    if (!ALLOWED_IMAGE_MIMES.has(file.mimetype)) {
+      throw new BadRequestException(
+        `Unsupported image format: ${file.mimetype}. Allowed: JPEG, PNG, WebP, GIF`,
+      );
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new BadRequestException('Image file exceeds maximum size of 8MB');
     }
   }
 
   async uploadFile(params: {
     file: Express.Multer.File;
-    folder: 'audio' | 'covers' | 'avatars' | 'playlists';
-    kind: 'audio' | 'image';
+    folder: 'avatars' | 'playlists';
+    kind: 'image';
     uploadedById?: string;
   }) {
-    this.validateFile(params.file, params.kind);
+    this.validateImageFile(params.file);
 
-    const ext = path
-      .extname(params.file.originalname || '')
-      .toLowerCase()
-      .replace(/[^.a-z0-9]/g, '') || (params.kind === 'audio' ? '.mp3' : '.jpg');
+    const ext =
+      path
+        .extname(params.file.originalname || '')
+        .toLowerCase()
+        .replace(/[^.a-z0-9]/g, '') || '.jpg';
     const filename = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`;
     const key = `${params.folder}/${filename}`;
 
@@ -145,15 +120,15 @@ export class StorageService {
         bucket = this.s3Bucket;
         url = this.s3PublicUrl
           ? `${this.s3PublicUrl}/${key}`
-          : `${this.apiPublicUrl}/api/storage/object/${key}`;
+          : `${this.apiPublicUrl}/api/storage/file/${key}`;
       } catch (err) {
         this.logger.warn(
           `S3 upload failed (${(err as Error).message}), falling back to local storage`,
         );
-        url = await this.writeLocal(key, params.file.buffer, params.kind);
+        url = await this.writeLocal(key, params.file.buffer);
       }
     } else {
-      url = await this.writeLocal(key, params.file.buffer, params.kind);
+      url = await this.writeLocal(key, params.file.buffer);
     }
 
     const asset = await this.prisma.storageAsset.create({
@@ -172,17 +147,10 @@ export class StorageService {
     return asset;
   }
 
-  private async writeLocal(
-    key: string,
-    buffer: Buffer,
-    kind: 'audio' | 'image',
-  ): Promise<string> {
+  private async writeLocal(key: string, buffer: Buffer): Promise<string> {
     const destPath = this.resolveSafeLocalPath(key);
     await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
     await fs.promises.writeFile(destPath, buffer);
-    if (kind === 'audio') {
-      return `${this.apiPublicUrl}/api/storage/stream/${key}`;
-    }
     return `${this.apiPublicUrl}/api/storage/file/${key}`;
   }
 
@@ -201,25 +169,19 @@ export class StorageService {
   async getLocalFileMeta(key: string) {
     const filePath = this.resolveSafeLocalPath(key);
     if (!fs.existsSync(filePath)) {
-      throw new NotFoundException('Media file not found');
+      throw new NotFoundException('Image file not found');
     }
     const stat = await fs.promises.stat(filePath);
     const asset = await this.prisma.storageAsset.findUnique({ where: { key } });
     const ext = path.extname(filePath).toLowerCase();
     const fallbackMime =
-      ext === '.mp3'
-        ? 'audio/mpeg'
-        : ext === '.wav'
-          ? 'audio/wav'
-          : ext === '.ogg'
-            ? 'audio/ogg'
-            : ext === '.png'
-              ? 'image/png'
-              : ext === '.webp'
-                ? 'image/webp'
-                : ext === '.jpg' || ext === '.jpeg'
-                  ? 'image/jpeg'
-                  : 'application/octet-stream';
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.gif'
+            ? 'image/gif'
+            : 'image/jpeg';
 
     return {
       filePath,

@@ -1,356 +1,327 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Library as LibraryIcon,
   Heart,
-  Plus,
-  Search,
-  LayoutGrid,
-  List,
   ListMusic,
-  BarChart3,
+  Plus,
+  Clock,
+  Sparkles,
+  UserCheck,
+  Disc3,
+  Play,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/auth/RequireAuth';
-import { apiFetch } from '@/lib/api';
-import { useAuthStore } from '@/store/auth-store';
-import { PlaylistCard, ArtistCard } from '@/components/music/MediaCards';
+import { SongRow } from '@/components/music/SongRow';
+import { SongCard } from '@/components/music/SongCard';
+import { SmartShuffleLauncher } from '@/components/music/SmartShuffleLauncher';
+import { usePlayerStore } from '@/store/player-store';
 import { useToast } from '@/components/providers/ToastProvider';
-import { getFallbackGradient } from '@/lib/format';
-import type { ArtistSummary, PlaylistSummary } from '@/types';
+import { apiFetch } from '@/lib/api';
+import type { PlaylistSummary, YouTubeSong } from '@/types';
 
-interface LibraryOverview {
-  likedCount: number;
-  ownPlaylists: PlaylistSummary[];
-  followedPlaylists: PlaylistSummary[];
-  followedArtists: ArtistSummary[];
-}
+type TabId = 'playlists' | 'favorites' | 'artists' | 'albums' | 'recent' | 'recommended' | 'discover';
 
 export default function LibraryPage() {
-  const { user } = useAuthStore();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-
+  const { playSong } = usePlayerStore();
+  const [tab, setTab] = useState<TabId>('playlists');
   const [newTitle, setNewTitle] = useState('');
-  const [newDesc, setNewDesc] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
-  const [isCollaborative, setIsCollaborative] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
 
-  // Mobile-friendly search, filter, sort, and view mode controls
-  const [filterText, setFilterText] = useState('');
-  const [sectionFilter, setSectionFilter] = useState<'all' | 'playlists' | 'artists'>('all');
-  const [sortBy, setSortBy] = useState<'recent' | 'alpha' | 'tracks'>('recent');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-
-  const { data, isLoading } = useQuery({
-    queryKey: ['library', user?.id],
-    queryFn: () => apiFetch<LibraryOverview>('/library'),
-    enabled: Boolean(user),
+  const { data: overview } = useQuery({
+    queryKey: ['library'],
+    queryFn: () =>
+      apiFetch<{
+        likedCount: number;
+        recentlyPlayedCount: number;
+        ownPlaylists: PlaylistSummary[];
+        followedPlaylists: PlaylistSummary[];
+        favoriteArtists: Array<{
+          id: string;
+          channelId: string;
+          artistName: string;
+          thumbnailUrl?: string | null;
+          countryCode?: string | null;
+        }>;
+        favoriteAlbums: Array<{
+          id: string;
+          albumKey: string;
+          title: string;
+          artistName: string;
+          thumbnailUrl?: string | null;
+        }>;
+      }>('/library'),
   });
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const { data: liked } = useQuery({
+    queryKey: ['library-liked'],
+    queryFn: () => apiFetch<{ items: YouTubeSong[]; total: number }>('/library/liked?limit=50'),
+    enabled: tab === 'favorites',
+  });
+
+  const { data: recent } = useQuery({
+    queryKey: ['playback-recent'],
+    queryFn: () => apiFetch<{ uniqueSongs: YouTubeSong[] }>('/playback/recent?limit=30'),
+    enabled: tab === 'recent',
+  });
+
+  const { data: recommended } = useQuery({
+    queryKey: ['library-recommended'],
+    queryFn: () => apiFetch<{ items: YouTubeSong[] }>('/smart-shuffle/recommended-for-you?limit=12'),
+    enabled: tab === 'recommended',
+  });
+
+  const { data: discoverWeekly } = useQuery({
+    queryKey: ['library-discover-weekly'],
+    queryFn: () => apiFetch<{ items: YouTubeSong[]; subtitle?: string }>('/smart-shuffle/discover-weekly?limit=12'),
+    enabled: tab === 'discover',
+  });
+
+  const handleCreatePlaylist = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
     try {
       const created = await apiFetch<PlaylistSummary>('/playlists', {
         method: 'POST',
-        body: JSON.stringify({
-          title: newTitle.trim(),
-          description: newDesc.trim() || undefined,
-          isPublic,
-          isCollaborative,
-        }),
+        body: JSON.stringify({ title: newTitle.trim(), isPublic: true }),
       });
       setNewTitle('');
-      setNewDesc('');
-      setShowCreate(false);
       queryClient.invalidateQueries({ queryKey: ['library'] });
       queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
       toast('Playlist created', 'success');
       router.push(`/playlists/${created.id}`);
-    } catch (err) {
-      toast((err as Error).message, 'error');
+    } catch {
+      toast('Could not create playlist', 'error');
     }
   };
-
-  const filteredPlaylists = useMemo(() => {
-    const combined = [
-      ...(data?.ownPlaylists ?? []),
-      ...(data?.followedPlaylists ?? []),
-    ];
-    const q = filterText.trim().toLowerCase();
-    const filtered = q
-      ? combined.filter((p) => p.title.toLowerCase().includes(q))
-      : combined;
-
-    if (sortBy === 'alpha') {
-      return [...filtered].sort((a, b) => a.title.localeCompare(b.title));
-    }
-    if (sortBy === 'tracks') {
-      return [...filtered].sort((a, b) => (b._count?.tracks ?? 0) - (a._count?.tracks ?? 0));
-    }
-    return filtered;
-  }, [data, filterText, sortBy]);
-
-  const filteredArtists = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
-    const list = data?.followedArtists ?? [];
-    const filtered = q ? list.filter((a) => a.name.toLowerCase().includes(q)) : list;
-    return sortBy === 'alpha'
-      ? [...filtered].sort((a, b) => a.name.localeCompare(b.name))
-      : filtered;
-  }, [data, filterText, sortBy]);
 
   return (
     <AppShell>
       <RequireAuth>
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF]">Your Library</h1>
-              <p className="text-xs sm:text-sm text-[#A196B5] mt-0.5">
-                Playlists, liked songs, and followed artists synced to your account.
-              </p>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A855F7] uppercase tracking-widest">
+                <LibraryIcon className="w-3.5 h-3.5" /> Personal Music Space
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] mt-1">Your Library</h1>
             </div>
-            <button
-              onClick={() => setShowCreate((v) => !v)}
-              className="px-4 sm:px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> New Playlist
-            </button>
-          </div>
-
-          {showCreate && (
-            <form
-              onSubmit={handleCreate}
-              className="rounded-2xl bg-[#171020] border border-[#A855F7]/30 p-5 space-y-4 max-w-xl"
-            >
-              <h2 className="text-base font-semibold text-[#F7F4FF]">Create Playlist</h2>
+            <form onSubmit={handleCreatePlaylist} className="flex items-center gap-2">
               <input
-                required
+                type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Playlist title"
-                className="w-full px-4 py-2.5 rounded-xl bg-[#090710] border border-white/10 text-sm text-white"
+                placeholder="New playlist title..."
+                className="rounded-full bg-[#171020] border border-white/10 px-4 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]"
               />
-              <textarea
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-                rows={2}
-                placeholder="Optional description..."
-                className="w-full px-4 py-2.5 rounded-xl bg-[#090710] border border-white/10 text-sm text-white"
-              />
-              <div className="flex flex-wrap gap-5 text-xs text-[#A196B5]">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isPublic}
-                    onChange={(e) => setIsPublic(e.target.checked)}
-                  />
-                  Public
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isCollaborative}
-                    onChange={(e) => setIsCollaborative(e.target.checked)}
-                  />
-                  Collaborative (Socket.IO)
-                </label>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#7C3AED] text-[#F7F4FF] text-xs font-semibold"
-                >
-                  Create Playlist
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="px-4 py-2.5 rounded-xl bg-white/10 text-xs"
-                >
-                  Cancel
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold text-white inline-flex items-center gap-1 transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Create
+              </button>
             </form>
+          </div>
+
+          {/* Dedicated Smart Shuffle Button / Launcher inside Library */}
+          <SmartShuffleLauncher compact />
+
+          {/* Library Tabs */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'playlists', label: `Playlists (${overview?.ownPlaylists?.length ?? 0})`, icon: ListMusic },
+              { id: 'favorites', label: `Favorite Songs (${overview?.likedCount ?? 0})`, icon: Heart },
+              { id: 'artists', label: `Favorite Artists (${overview?.favoriteArtists?.length ?? 0})`, icon: UserCheck },
+              { id: 'albums', label: `Favorite Albums (${overview?.favoriteAlbums?.length ?? 0})`, icon: Disc3 },
+              { id: 'recent', label: `Recently Played (${overview?.recentlyPlayedCount ?? 0})`, icon: Clock },
+              { id: 'recommended', label: 'Recommended For You', icon: Sparkles },
+              { id: 'discover', label: 'Discover Weekly', icon: Sparkles },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id as TabId)}
+                  className={`px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                    tab === t.id
+                      ? 'bg-[#7C3AED] text-white border-[#A855F7]'
+                      : 'bg-[#171020] text-[#A196B5] border-white/[0.07] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB: Playlists */}
+          {tab === 'playlists' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Link
+                href="/liked"
+                className="rounded-2xl bg-gradient-to-br from-[#7C3AED]/40 via-[#171020] to-[#171020] border border-[#A855F7]/40 p-5 flex flex-col justify-between min-h-[150px] hover:border-[#D8B4FE]/60 transition"
+              >
+                <Heart className="w-7 h-7 text-[#D8B4FE] fill-current" />
+                <div>
+                  <p className="text-base font-bold text-[#F7F4FF]">Favorite Songs</p>
+                  <p className="text-xs text-[#D8B4FE]">{overview?.likedCount ?? 0} saved songs</p>
+                </div>
+              </Link>
+
+              {(overview?.ownPlaylists || []).map((pl) => (
+                <Link
+                  key={pl.id}
+                  href={`/playlists/${pl.id}`}
+                  className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 flex flex-col justify-between min-h-[150px] transition"
+                >
+                  <div className="w-12 h-12 rounded-xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center">
+                    {pl.coverUrl ? (
+                      <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <ListMusic className="w-5 h-5 text-[#A855F7]" />
+                    )}
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-sm font-bold text-[#F7F4FF] truncate">{pl.title}</p>
+                    <p className="text-xs text-[#A196B5]">
+                      {pl._count?.items ?? 0} songs • {pl.isPublic ? 'Public' : 'Private'}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
           )}
 
-          {/* Quick Action Cards: Liked Songs & History */}
-          <div className="grid sm:grid-cols-2 gap-3.5">
-            <Link
-              href="/liked"
-              className="rounded-2xl bg-gradient-to-r from-[#A855F7]/25 via-[#6D28D9]/20 to-[#1E162A] border border-[#A855F7]/30 p-4 sm:p-5 hover:border-[#A855F7]/60 transition flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center shrink-0">
-                  <Heart className="w-6 h-6 fill-current" />
-                </div>
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold text-[#F7F4FF]">Liked Songs</h2>
-                  <p className="text-xs text-[#D8B4FE]">{data?.likedCount ?? 0} saved tracks</p>
-                </div>
-              </div>
-              <span className="text-xs font-medium text-[#A855F7]">Open →</span>
-            </Link>
-
-            <Link
-              href="/history"
-              className="rounded-2xl bg-[#171020] border border-white/[0.08] p-4 sm:p-5 hover:border-[#A855F7]/40 transition flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-[#1E162A] text-[#A855F7] flex items-center justify-center shrink-0 border border-white/10">
-                  <BarChart3 className="w-6 h-6" />
-                </div>
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold text-[#F7F4FF]">
-                    History & Analytics
-                  </h2>
-                  <p className="text-xs text-[#A196B5]">Listening stats & taste DNA</p>
-                </div>
-              </div>
-              <span className="text-xs font-medium text-[#A196B5]">View →</span>
-            </Link>
-          </div>
-
-          {/* Search, Filter, Sort, and Grid/List Switcher */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#A196B5] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filter playlists or artists..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#171020] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A855F7]"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'playlists', 'artists'] as const).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setSectionFilter(f)}
-                  className={`px-3 py-2 rounded-xl text-xs font-medium capitalize transition ${
-                    sectionFilter === f
-                      ? 'bg-[#7C3AED]/20 text-[#A855F7] border border-[#A855F7]/40'
-                      : 'bg-[#171020] text-[#A196B5] border border-white/10'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="px-3 py-2 rounded-xl bg-[#171020] border border-white/10 text-xs text-[#F7F4FF]"
-              >
-                <option value="recent">Recent</option>
-                <option value="alpha">A–Z</option>
-                <option value="tracks">Most Tracks</option>
-              </select>
-
-              <div className="flex rounded-xl bg-[#171020] border border-white/10 p-0.5">
-                <button
-                  onClick={() => setViewMode('grid')}
-                  aria-label="Grid view"
-                  className={`p-1.5 rounded-lg transition ${
-                    viewMode === 'grid' ? 'bg-[#7C3AED] text-[#F7F4FF]' : 'text-[#A196B5]'
-                  }`}
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setViewMode('list')}
-                  aria-label="List view"
-                  className={`p-1.5 rounded-lg transition ${
-                    viewMode === 'list' ? 'bg-[#7C3AED] text-[#F7F4FF]' : 'text-[#A196B5]'
-                  }`}
-                >
-                  <List className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {isLoading ? (
-            <p className="text-sm text-[#A196B5]">Loading library...</p>
-          ) : (
-            <>
-              {(sectionFilter === 'all' || sectionFilter === 'playlists') && (
-                <section>
-                  <h2 className="text-lg font-bold text-[#F7F4FF] mb-3.5">
-                    Playlists ({filteredPlaylists.length})
-                  </h2>
-                  {filteredPlaylists.length === 0 ? (
-                    <p className="text-sm text-[#A196B5]">
-                      No playlists found. Tap &ldquo;New Playlist&rdquo; to create one.
-                    </p>
-                  ) : viewMode === 'grid' ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                      {filteredPlaylists.map((pl) => (
-                        <PlaylistCard key={pl.id} playlist={pl} />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {filteredPlaylists.map((pl) => (
-                        <Link
-                          key={pl.id}
-                          href={`/playlists/${pl.id}`}
-                          className="flex items-center gap-3.5 p-2.5 rounded-2xl bg-[#171020] hover:bg-[#1E162A] border border-white/[0.06] transition"
-                        >
-                          <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0">
-                            {pl.coverUrl ? (
-                              <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <div
-                                className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(pl.id)} flex items-center justify-center`}
-                              >
-                                <ListMusic className="w-5 h-5 text-white/70" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold text-[#F7F4FF] truncate">
-                              {pl.title}
-                            </p>
-                            <p className="text-xs text-[#A196B5]">
-                              {pl._count?.tracks ?? 0} tracks •{' '}
-                              {pl.isPublic ? 'Public' : 'Private'}
-                            </p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </section>
+          {/* TAB: Favorite Songs */}
+          {tab === 'favorites' && (
+            <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4 space-y-2">
+              {liked?.items?.length ? (
+                <>
+                  <div className="flex justify-end pb-2">
+                    <button
+                      onClick={() => playSong(liked.items[0], liked.items, { type: 'favorites' })}
+                      className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-bold text-white inline-flex items-center gap-1.5"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" /> Play Favorites
+                    </button>
+                  </div>
+                  {liked.items.map((song, idx) => (
+                    <SongRow key={song.videoId} song={song} index={idx} queue={liked.items} contextType="favorites" />
+                  ))}
+                </>
+              ) : (
+                <p className="text-xs text-[#A196B5] py-10 text-center">
+                  No Favorite Songs saved yet. Tap the heart icon on any YouTube music track to save it here.
+                </p>
               )}
+            </div>
+          )}
 
-              {(sectionFilter === 'all' || sectionFilter === 'artists') && (
-                <section>
-                  <h2 className="text-lg font-bold text-[#F7F4FF] mb-3.5">
-                    Followed Artists ({filteredArtists.length})
-                  </h2>
-                  {filteredArtists.length === 0 ? (
-                    <p className="text-sm text-[#A196B5]">
-                      Follow artists from Explore or Search to see them here.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                      {filteredArtists.map((artist) => (
-                        <ArtistCard key={artist.id} artist={artist} />
-                      ))}
+          {/* TAB: Favorite Artists */}
+          {tab === 'artists' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+              {overview?.favoriteArtists?.length ? (
+                overview.favoriteArtists.map((a) => (
+                  <Link
+                    key={a.id}
+                    href={`/channel/${a.channelId}?name=${encodeURIComponent(a.artistName)}`}
+                    className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 text-center transition"
+                  >
+                    <div className="w-16 h-16 mx-auto rounded-full bg-[#7C3AED]/20 overflow-hidden mb-2 flex items-center justify-center">
+                      {a.thumbnailUrl ? (
+                        <img src={a.thumbnailUrl} alt={a.artistName} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-lg font-bold text-[#D8B4FE]">
+                          {a.artistName.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
                     </div>
-                  )}
-                </section>
+                    <p className="text-xs font-bold text-[#F7F4FF] truncate">{a.artistName}</p>
+                    <p className="text-[10px] text-[#A196B5]">Favorite Artist</p>
+                  </Link>
+                ))
+              ) : (
+                <p className="col-span-full text-xs text-[#A196B5] py-10 text-center">
+                  Follow artists from any channel page to see them here.
+                </p>
               )}
-            </>
+            </div>
+          )}
+
+          {/* TAB: Favorite Albums */}
+          {tab === 'albums' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {overview?.favoriteAlbums?.length ? (
+                overview.favoriteAlbums.map((alb) => (
+                  <div
+                    key={alb.id}
+                    className="rounded-2xl bg-[#171020] border border-white/[0.07] p-4 space-y-2"
+                  >
+                    {alb.thumbnailUrl && (
+                      <img src={alb.thumbnailUrl} alt={alb.title} className="w-full aspect-video rounded-xl object-cover" />
+                    )}
+                    <p className="text-sm font-bold text-[#F7F4FF] truncate">{alb.title}</p>
+                    <p className="text-xs text-[#A196B5] truncate">{alb.artistName}</p>
+                  </div>
+                ))
+              ) : (
+                <p className="col-span-full text-xs text-[#A196B5] py-10 text-center">
+                  No Favorite Albums saved yet.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* TAB: Recently Played */}
+          {tab === 'recent' && (
+            <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4 space-y-1">
+              {recent?.uniqueSongs?.length ? (
+                recent.uniqueSongs.map((song, idx) => (
+                  <SongRow key={`${song.videoId}-${idx}`} song={song} index={idx} queue={recent.uniqueSongs} contextType="recent" />
+                ))
+              ) : (
+                <p className="text-xs text-[#A196B5] py-10 text-center">
+                  Songs you play in TUNIFY will appear here.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* TAB: Recommended For You */}
+          {tab === 'recommended' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {recommended?.items?.length ? (
+                recommended.items.map((song) => (
+                  <SongCard key={song.videoId} song={song} queue={recommended.items} contextType="smart_shuffle" />
+                ))
+              ) : (
+                <p className="col-span-full text-xs text-[#A196B5] py-10 text-center">
+                  Listen to a few tracks or save favorites to personalize Recommended For You.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* TAB: Discover Weekly */}
+          {tab === 'discover' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {discoverWeekly?.items?.length ? (
+                discoverWeekly.items.map((song) => (
+                  <SongCard key={song.videoId} song={song} queue={discoverWeekly.items} contextType="smart_shuffle" />
+                ))
+              ) : (
+                <p className="col-span-full text-xs text-[#A196B5] py-10 text-center">
+                  Discover Weekly updates with fresh artists once live YouTube discovery is active.
+                </p>
+              )}
+            </div>
           )}
         </div>
       </RequireAuth>

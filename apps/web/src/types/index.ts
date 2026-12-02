@@ -1,18 +1,23 @@
 export type Role = 'USER' | 'ARTIST' | 'ADMIN';
-export type PlaybackAvailability =
-  | 'FULL_TRACK'
-  | 'FULL_STREAM'
-  | 'PREVIEW_ONLY'
-  | 'VIDEO_ONLY'
-  | 'METADATA_ONLY';
 
-export interface ExternalUrls {
-  appleMusic?: string;
-  spotify?: string;
-  spotifySearch?: string;
-  musicbrainz?: string;
-  audius?: string;
-}
+export type VideoContentType =
+  | 'OFFICIAL_MUSIC_VIDEO'
+  | 'OFFICIAL_AUDIO'
+  | 'LIVE_PERFORMANCE'
+  | 'LYRIC_VIDEO'
+  | 'COVER'
+  | 'REMIX'
+  | 'OTHER';
+
+export type SmartShuffleMode =
+  | 'my_taste'
+  | 'discover'
+  | 'global_hits'
+  | 'regional_mix'
+  | 'kyrgyz_mix'
+  | 'kazakh_mix'
+  | 'genre_mix'
+  | 'favorites_mix';
 
 export interface UserProfile {
   username: string;
@@ -25,6 +30,21 @@ export interface UserProfile {
   isPublic?: boolean;
 }
 
+export interface UserPreference {
+  countryCode: string;
+  preferredLanguages: string[];
+  preferredRegions: string[];
+  favoriteGenres: string[];
+  explicitFilter: boolean;
+  autoplay: boolean;
+  volume: number;
+  repeatMode: 'off' | 'all' | 'one';
+  shuffle: boolean;
+  smartShuffleMode: SmartShuffleMode;
+  lastVideoId?: string | null;
+  lastPositionSec: number;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -33,127 +53,95 @@ export interface User {
   emailVerified?: boolean;
   createdAt?: string;
   profile: UserProfile | null;
-  artistProfile?: {
-    id: string;
-    name: string;
-    slug: string;
-    verified: boolean;
-  } | null;
   preferences?: UserPreference | null;
   counts?: {
     likedTracks: number;
+    favoriteSongs?: number;
+    favoriteArtists?: number;
     playlists: number;
-    followedArtists: number;
     followers: number;
     followingUsers: number;
   };
 }
 
-export interface UserPreference {
-  audioQuality: string;
-  explicitFilter: boolean;
-  autoplay: boolean;
-  crossfadeSeconds: number;
-  volume: number;
-  repeatMode: 'off' | 'all' | 'one';
-  shuffle: boolean;
-  favoriteGenreIds: string[];
-  favoriteArtistIds: string[];
-  lastTrackId?: string | null;
-  lastPositionSec: number;
-}
-
-export interface Genre {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string | null;
-  color: string;
-  imageUrl?: string | null;
-  _count?: { tracks: number };
-}
-
-export interface ArtistSummary {
-  id: string;
-  name: string;
-  slug: string;
-  bio?: string | null;
-  imageUrl?: string | null;
-  coverUrl?: string | null;
-  country?: string | null;
-  region?: string | null;
-  verified: boolean;
-  monthlyListeners?: number;
-  popularity?: number;
-  genres?: string[];
-  externalUrls?: ExternalUrls | null;
-  _count?: { tracks?: number; albums?: number; followers?: number };
-}
-
-export interface AlbumSummary {
-  id: string;
+export interface YouTubeSong {
+  videoId: string;
   title: string;
-  slug: string;
-  albumType?: string;
-  releaseDate?: string | null;
-  coverUrl?: string | null;
-  description?: string | null;
-  popularity?: number;
-  externalUrls?: ExternalUrls | null;
-  artist: ArtistSummary;
-  _count?: { tracks: number };
-}
-
-export interface Track {
-  id: string;
-  title: string;
-  slug: string;
-  artistId: string;
-  albumId?: string | null;
-  duration: number;
-  trackNumber?: number;
-  releaseDate?: string | null;
-  coverUrl?: string | null;
-  audioUrl?: string | null;
-  previewUrl?: string | null;
-  playbackAvailability?: PlaybackAvailability;
-  isrc?: string | null;
+  rawTitle: string;
+  artist: string;
+  channelId: string;
+  channelTitle: string;
+  thumbnailUrl: string;
+  thumbnailHighUrl?: string;
+  durationSec: number;
+  publishedAt: string;
+  contentType: VideoContentType;
+  contentTypeLabel: string;
+  verifiedOfficial: boolean;
+  availability: 'AVAILABLE' | 'REGION_RESTRICTED' | 'UNEMBEDDABLE' | 'UNAVAILABLE';
+  embeddable: boolean;
+  youtubeUrl: string;
+  genre?: string | null;
   countryCode?: string | null;
-  videoProvider?: string | null;
-  videoId?: string | null;
-  videoEmbedUrl?: string | null;
-  hasLyrics?: boolean;
-  hasSubtitles?: boolean;
-  externalUrls?: ExternalUrls | null;
-  popularity?: number;
-  storageKey?: string | null;
-  mimeType?: string;
-  sourceProvider: string;
-  sourceId: string;
-  licenseType: string;
-  licenseUrl?: string | null;
-  attribution: string;
-  explicit: boolean;
-  playCount: number;
-  status?: string;
-  bpm?: number | null;
-  energy?: number | null;
-  valence?: number | null;
-  acousticness?: number | null;
-  artist: ArtistSummary;
-  album?: {
-    id: string;
-    title: string;
-    slug: string;
-    coverUrl?: string | null;
-    releaseDate?: string | null;
-  } | null;
-  genres?: Array<{ genre: Genre }>;
-  recommendationScore?: number;
+  language?: string | null;
+  category?: string | null;
+  tags?: string[];
+  descriptionSnippet?: string;
+  metadataFetchedAt?: string;
   recommendationReason?: string;
-  similarityScore?: number;
-  playedAt?: string;
+  recommendationScore?: number;
   likedAt?: string;
+  playedAt?: string;
+  isLiked?: boolean;
+}
+
+export interface YouTubeArtistSummary {
+  channelId: string;
+  name: string;
+  thumbnailUrl?: string | null;
+  description?: string | null;
+  country?: string | null;
+  sampleVideoCount?: number;
+  youtubeChannelUrl: string;
+}
+
+export interface YouTubeAlbumSummary {
+  albumKey: string;
+  title: string;
+  artistName: string;
+  channelId?: string | null;
+  thumbnailUrl?: string | null;
+  publishedAt?: string | null;
+  youtubePlaylistUrl?: string | null;
+  videoIds?: string[];
+}
+
+export interface DiscoveryCategory {
+  slug: string;
+  title: string;
+  subtitle: string;
+  group: 'global' | 'kyrgyz' | 'kazakh' | 'central_asia' | 'other_regions';
+  groupTitle: string;
+  query: string;
+  regionCode?: string;
+  language?: string;
+  genre: string;
+  accentColor: string;
+}
+
+export interface DiscoveryGroup {
+  id: 'global' | 'kyrgyz' | 'kazakh' | 'central_asia' | 'other_regions';
+  title: string;
+  subtitle: string;
+  accentColor: string;
+  categories?: DiscoveryCategory[];
+}
+
+export interface SmartShuffleModeInfo {
+  id: SmartShuffleMode;
+  title: string;
+  description: string;
+  badge: string;
 }
 
 export interface SyncedWord {
@@ -169,7 +157,7 @@ export interface SyncedLyricLine {
   words?: SyncedWord[];
 }
 
-export interface TrackLyricsEntry {
+export interface VideoLyricsEntry {
   id: string;
   language: string;
   label: string;
@@ -179,36 +167,16 @@ export interface TrackLyricsEntry {
   isTranslation: boolean;
   sourceProvider: string;
   attribution: string;
+  licenseNote?: string | null;
 }
 
-export interface SubtitleCue {
-  startMs: number;
-  endMs: number;
-  text: string;
-}
-
-export interface TrackSubtitleEntry {
-  id: string;
-  language: string;
-  label: string;
-  format: 'VTT' | 'SRT';
-  content: string;
-  cues: SubtitleCue[];
-  sourceProvider: string;
-  attribution: string;
-}
-
-export interface TrackLyricsPayload {
-  trackId: string;
-  title: string;
-  artistName: string;
-  videoProvider?: string | null;
-  videoId?: string | null;
-  videoEmbedUrl?: string | null;
+export interface VideoLyricsPayload {
+  videoId: string;
+  available: boolean;
   hasLyrics: boolean;
-  hasSubtitles: boolean;
-  lyrics: TrackLyricsEntry[];
-  subtitles: TrackSubtitleEntry[];
+  supportedLanguages: Array<{ code: string; label: string }>;
+  lyrics: VideoLyricsEntry[];
+  unavailableReason?: string | null;
 }
 
 export interface PlaylistSummary {
@@ -228,18 +196,18 @@ export interface PlaylistSummary {
     id: string;
     profile?: { username: string; displayName: string; avatarUrl?: string | null } | null;
   };
-  _count?: { tracks: number; followers: number };
+  _count?: { items: number; followers: number };
 }
 
 export interface PlaylistDetail extends PlaylistSummary {
   isOwner: boolean;
   canEditTracks: boolean;
   isFollowing: boolean;
-  tracks: Array<{
+  items: Array<{
     id: string;
     position: number;
     addedAt: string;
-    track: Track;
+    song: YouTubeSong;
     addedBy?: {
       id: string;
       profile?: { username: string; displayName: string } | null;
@@ -247,53 +215,53 @@ export interface PlaylistDetail extends PlaylistSummary {
   }>;
 }
 
-export interface DailyMix {
-  id: string;
-  title: string;
-  subtitle: string;
-  genre: Genre;
-  coverUrl?: string | null;
-  trackCount: number;
-  tracks: Track[];
-}
-
-export interface ListeningRoom {
-  id: string;
-  name: string;
-  code: string;
-  description?: string | null;
-  hostId: string;
-  isPublic: boolean;
-  isActive: boolean;
-  allowGuestControls: boolean;
-  currentTrackId?: string | null;
-  isPlaying: boolean;
-  playbackPositionMs: number;
-  computedPositionMs: number;
-  serverTimeMs: number;
-  host?: {
-    id: string;
-    profile?: { username: string; displayName: string; avatarUrl?: string | null } | null;
+export interface TasteProfileData {
+  summary: {
+    totalPlays: number;
+    completedPlays: number;
+    totalSkips: number;
+    totalReplays: number;
+    totalListeningMinutes: number;
+    totalListeningHours: number;
+    uniqueSongs: number;
+    uniqueArtists: number;
+    completionRate: number;
+    peakListeningHour: number;
   };
-  currentTrack?: Track | null;
-  participants?: Array<{
-    id: string;
-    userId: string;
-    role: string;
-    isOnline: boolean;
-    user: {
-      id: string;
-      profile?: { username: string; displayName: string; avatarUrl?: string | null } | null;
-    };
+  topGenres: Array<{ code: string; name: string; score: number; percentage: number }>;
+  favoriteArtists: Array<{
+    name: string;
+    channelId?: string | null;
+    score: number;
+    plays: number;
+    likes: number;
+    skips: number;
+    discoveredAt: string;
   }>;
-  queue?: Array<{
-    id: string;
-    position: number;
-    track: Track;
-    addedBy?: {
-      id: string;
-      profile?: { username: string; displayName: string } | null;
-    };
+  favoriteCountries: Array<{ code: string; name: string; score: number; percentage: number }>;
+  favoriteLanguages: Array<{ code: string; name: string; score: number; percentage: number }>;
+  mostPlayedSongs: Array<{
+    videoId: string;
+    title: string;
+    artist: string;
+    channelId?: string | null;
+    thumbnailUrl?: string | null;
+    durationSec: number;
+    genre?: string | null;
+    plays: number;
+    completedCount: number;
+    lastPlayedAt: string;
   }>;
-  _count?: { participants: number; queue: number };
+  recentlyDiscoveredArtists: Array<{
+    name: string;
+    channelId?: string | null;
+    discoveredAt: string;
+    plays: number;
+  }>;
+  listeningTrends: {
+    daily: Array<{ date: string; plays: number; minutes: number; skips: number }>;
+    hourly: Array<{ hour: number; plays: number }>;
+  };
+  lastComputedAt: string;
+  dataNotice: string;
 }

@@ -1,26 +1,65 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search as SearchIcon, X, Clock, TrendingUp, SlidersHorizontal } from 'lucide-react';
+import {
+  Search as SearchIcon,
+  X,
+  Clock,
+  TrendingUp,
+  Loader2,
+  ExternalLink,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { apiFetch } from '@/lib/api';
+import { SongRow } from '@/components/music/SongRow';
+import { SongCard } from '@/components/music/SongCard';
+import { ApiSetupNotice } from '@/components/music/ApiSetupNotice';
 import { useAuthStore } from '@/store/auth-store';
-import { TrackRow } from '@/components/music/TrackRow';
-import { ArtistCard, AlbumCard, PlaylistCard, GenreCard } from '@/components/music/MediaCards';
-import type { AlbumSummary, ArtistSummary, Genre, PlaylistSummary, Track } from '@/types';
+import { apiFetch } from '@/lib/api';
+import type {
+  DiscoveryCategory,
+  VideoContentType,
+  YouTubeAlbumSummary,
+  YouTubeArtistSummary,
+  YouTubeSong,
+} from '@/types';
 
-interface SearchResponse {
-  query: string;
-  page: number;
-  limit: number;
-  totalResults: number;
-  tracks: { items: Track[]; total: number };
-  artists: { items: ArtistSummary[]; total: number };
-  albums: { items: AlbumSummary[]; total: number };
-  playlists: { items: PlaylistSummary[]; total: number };
-  genres: { items: Genre[]; total: number };
-}
+const REGIONS = [
+  { code: '', label: 'All Countries' },
+  { code: 'KG', label: 'Kyrgyzstan (KG)' },
+  { code: 'KZ', label: 'Kazakhstan (KZ)' },
+  { code: 'UZ', label: 'Uzbekistan (UZ)' },
+  { code: 'RU', label: 'Russia (RU)' },
+  { code: 'US', label: 'USA (US)' },
+  { code: 'GB', label: 'UK (GB)' },
+  { code: 'KR', label: 'South Korea (KR)' },
+  { code: 'JP', label: 'Japan (JP)' },
+  { code: 'TR', label: 'Turkey (TR)' },
+];
+
+const LANGUAGES = [
+  { code: '', label: 'All Languages' },
+  { code: 'ky', label: 'Kyrgyz' },
+  { code: 'kk', label: 'Kazakh' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'en', label: 'English' },
+  { code: 'uz', label: 'Uzbek' },
+  { code: 'tr', label: 'Turkish' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'ja', label: 'Japanese' },
+];
+
+const CONTENT_FILTERS: Array<{ value: '' | VideoContentType; label: string }> = [
+  { value: '', label: 'All Versions' },
+  { value: 'OFFICIAL_MUSIC_VIDEO', label: 'Official MV' },
+  { value: 'OFFICIAL_AUDIO', label: 'Official Audio' },
+  { value: 'LIVE_PERFORMANCE', label: 'Live Performance' },
+  { value: 'LYRIC_VIDEO', label: 'Lyric Video' },
+  { value: 'REMIX', label: 'Remix' },
+  { value: 'COVER', label: 'Cover' },
+];
 
 export default function SearchPage() {
   const { user } = useAuthStore();
@@ -28,333 +67,387 @@ export default function SearchPage() {
 
   const [input, setInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [type, setType] = useState<'all' | 'tracks' | 'artists' | 'albums' | 'playlists' | 'genres'>('all');
-  const [sort, setSort] = useState<'relevance' | 'plays' | 'newest' | 'duration'>('relevance');
-  const [genre, setGenre] = useState('');
-  const [page, setPage] = useState(1);
+  const [activeTab, setActiveTab] = useState<'all' | 'songs' | 'artists' | 'albums' | 'videos' | 'genres'>('all');
+  const [region, setRegion] = useState('');
+  const [language, setLanguage] = useState('');
+  const [contentType, setContentType] = useState<'' | VideoContentType>('');
+  const [pageToken, setPageToken] = useState<string | undefined>(undefined);
   const [showSuggestions, setShowSuggestions] = useState(false);
 
+  // 450ms debounce to protect YouTube Data API quota
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedQuery(input.trim());
-      setPage(1);
-    }, 300);
+      setPageToken(undefined);
+    }, 450);
     return () => clearTimeout(t);
   }, [input]);
 
-  const { data: genresList } = useQuery({
-    queryKey: ['genres-list'],
-    queryFn: () => apiFetch<Genre[]>('/catalog/genres'),
+  const { data: suggestions } = useQuery({
+    queryKey: ['search-suggestions', input],
+    queryFn: () =>
+      apiFetch<{ suggestions: string[] }>(
+        `/search/suggestions?q=${encodeURIComponent(input.trim())}`,
+      ),
+    enabled: showSuggestions,
   });
 
-  const { data: trending } = useQuery({
-    queryKey: ['search-trending'],
-    queryFn: () => apiFetch<Array<{ query: string; count: number }>>('/search/trending'),
-  });
-
-  const { data: history } = useQuery({
-    queryKey: ['search-history', user?.id],
-    queryFn: () => apiFetch<Array<{ id: string; query: string }>>('/search/history'),
+  const { data: recentSearches } = useQuery({
+    queryKey: ['search-recent', user?.id],
+    queryFn: () =>
+      apiFetch<{ items: Array<{ id: string; query: string }> }>('/search/recent'),
     enabled: Boolean(user),
   });
 
-  const { data: suggestionsData } = useQuery({
-    queryKey: ['search-suggestions', input],
+  const { data: popularSearches } = useQuery({
+    queryKey: ['search-popular'],
+    queryFn: () => apiFetch<{ items: string[] }>('/search/popular'),
+  });
+
+  const qs = new URLSearchParams();
+  if (debouncedQuery) qs.set('q', debouncedQuery);
+  qs.set('type', activeTab);
+  if (region) qs.set('region', region);
+  if (language) qs.set('language', language);
+  if (contentType) qs.set('contentType', contentType);
+  if (pageToken) qs.set('pageToken', pageToken);
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['global-search', debouncedQuery, activeTab, region, language, contentType, pageToken],
     queryFn: () =>
       apiFetch<{
-        suggestions: Array<{ type: string; id: string; label: string; subtitle: string }>;
-      }>(`/search/suggestions?q=${encodeURIComponent(input.trim())}`),
-    enabled: input.trim().length >= 2 && showSuggestions,
+        query: string;
+        songs: YouTubeSong[];
+        artists: YouTubeArtistSummary[];
+        albums: YouTubeAlbumSummary[];
+        musicVideos: YouTubeSong[];
+        genres: DiscoveryCategory[];
+        relatedResults: YouTubeSong[];
+        pagination: { nextPageToken: string | null; prevPageToken: string | null; totalResults: number };
+        apiConfigured: boolean;
+        quotaExceeded: boolean;
+        warning?: string;
+      }>(`/search?${qs.toString()}`),
+    enabled: debouncedQuery.length >= 2,
   });
 
-  const { data: results, isFetching } = useQuery({
-    queryKey: ['search', debouncedQuery, type, sort, genre, page],
-    queryFn: () => {
-      const params = new URLSearchParams({
-        q: debouncedQuery,
-        type,
-        sort,
-        page: String(page),
-        limit: '20',
-      });
-      if (genre) params.set('genre', genre);
-      return apiFetch<SearchResponse>(`/search?${params.toString()}`);
-    },
-    enabled: debouncedQuery.length > 0,
-  });
+  const handleSelectQuery = (q: string) => {
+    setInput(q);
+    setDebouncedQuery(q);
+    setShowSuggestions(false);
+    setPageToken(undefined);
+  };
 
-  const handleClearHistory = async () => {
-    await apiFetch('/search/history', { method: 'DELETE' }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ['search-history'] });
+  const handleClearRecent = async () => {
+    await apiFetch('/search/recent', { method: 'DELETE' }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ['search-recent'] });
   };
 
   return (
     <AppShell>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold text-[#F7F4FF] mb-4">Search</h1>
+          <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF]">Global Music Search</h1>
+          <p className="text-xs text-[#A196B5] mt-1">
+            Search songs, artists, albums, live performances, remixes, and regional hits via
+            YouTube Data API v3.
+          </p>
+        </div>
 
-          {/* Search Input + Suggestions */}
-          <div className="relative max-w-2xl">
-            <SearchIcon className="w-5 h-5 text-[#A855F7] absolute left-4 top-1/2 -translate-y-1/2" />
+        {/* Search Input + Autocomplete */}
+        <div className="relative">
+          <div className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#171020] border border-white/10 focus-within:border-[#A855F7] transition">
+            <SearchIcon className="w-5 h-5 text-[#A855F7] shrink-0" />
             <input
+              type="text"
               value={input}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Search songs, artists, albums, playlists, or genres..."
-              className="w-full pl-12 pr-11 py-3.5 rounded-2xl bg-[#171020] border border-white/10 focus:border-[#A855F7] text-sm text-[#F7F4FF] placeholder-[#A196B5] focus:outline-none transition"
+              placeholder="Search song title, artist, Kyrgyz pop, Kazakh indie, live session, remix..."
+              className="flex-1 bg-transparent text-sm text-[#F7F4FF] placeholder:text-[#A196B5]/60 focus:outline-none"
             />
+            {isFetching && <Loader2 className="w-4 h-4 animate-spin text-[#A855F7]" />}
             {input && (
               <button
                 onClick={() => {
                   setInput('');
                   setDebouncedQuery('');
                 }}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-[#A196B5] hover:text-white"
+                className="text-[#A196B5] hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
-
-            {showSuggestions && suggestionsData?.suggestions?.length ? (
-              <div className="absolute top-full left-0 right-0 mt-2 z-30 rounded-2xl bg-[#1E162A] border border-white/10 shadow-2xl overflow-hidden">
-                {suggestionsData.suggestions.map((s) => (
-                  <button
-                    key={`${s.type}-${s.id}`}
-                    onMouseDown={() => {
-                      setInput(s.label);
-                      setDebouncedQuery(s.label);
-                      setShowSuggestions(false);
-                    }}
-                    className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-white/[0.06] text-left text-sm transition"
-                  >
-                    <span className="text-[#F7F4FF] truncate">{s.label}</span>
-                    <span className="text-[11px] text-[#A196B5] uppercase ml-3">{s.subtitle}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
 
-          {/* Filters & Sorting */}
-          <div className="flex flex-wrap items-center gap-2 mt-4">
-            {(['all', 'tracks', 'artists', 'albums', 'playlists', 'genres'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => {
-                  setType(t);
-                  setPage(1);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium capitalize transition ${
-                  type === t
-                    ? 'bg-[#7C3AED] text-[#F7F4FF]'
-                    : 'bg-[#1E162A] text-[#A196B5] hover:text-white'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-
-            <div className="flex items-center gap-2 ml-auto">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#A196B5]" />
-              <select
-                value={genre}
-                onChange={(e) => setGenre(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-[#171020] border border-white/10 text-xs text-[#F7F4FF] focus:outline-none"
-              >
-                <option value="">All Genres</option>
-                {genresList?.map((g) => (
-                  <option key={g.id} value={g.slug}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as typeof sort)}
-                className="px-3 py-1.5 rounded-xl bg-[#171020] border border-white/10 text-xs text-[#F7F4FF] focus:outline-none"
-              >
-                <option value="relevance">Sort: Relevance</option>
-                <option value="plays">Sort: Most Played</option>
-                <option value="newest">Sort: Newest</option>
-                <option value="duration">Sort: Shortest</option>
-              </select>
+          {showSuggestions && suggestions?.suggestions && suggestions.suggestions.length > 0 && (
+            <div className="absolute left-0 right-0 mt-2 z-30 rounded-2xl bg-[#171020] border border-white/10 shadow-2xl p-2 space-y-0.5">
+              {suggestions.suggestions.map((s) => (
+                <button
+                  key={s}
+                  onMouseDown={() => handleSelectQuery(s)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#F7F4FF] hover:bg-white/[0.06] text-left transition"
+                >
+                  <SearchIcon className="w-3.5 h-3.5 text-[#A855F7]" />
+                  {s}
+                </button>
+              ))}
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Empty Query: Trending & Search History */}
-        {!debouncedQuery ? (
-          <div className="space-y-8 pt-2">
-            {history && history.length > 0 && (
-              <section>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-sm font-semibold text-[#F7F4FF] flex items-center gap-2">
+        {/* Country, Language & Version Filters */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs text-[#A196B5] inline-flex items-center gap-1">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#A855F7]" /> Filters:
+          </span>
+          <select
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="rounded-xl bg-[#171020] border border-white/10 px-3 py-1.5 text-xs text-[#F7F4FF]"
+          >
+            {REGIONS.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            className="rounded-xl bg-[#171020] border border-white/10 px-3 py-1.5 text-xs text-[#F7F4FF]"
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={contentType}
+            onChange={(e) => setContentType(e.target.value as '' | VideoContentType)}
+            className="rounded-xl bg-[#171020] border border-white/10 px-3 py-1.5 text-xs text-[#F7F4FF]"
+          >
+            {CONTENT_FILTERS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <ApiSetupNotice apiConfigured={data?.apiConfigured} warning={data?.warning} />
+
+        {/* Empty State: Recent Searches & Popular Searches */}
+        {debouncedQuery.length < 2 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {recentSearches?.items && recentSearches.items.length > 0 && (
+              <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
                     <Clock className="w-4 h-4 text-[#A855F7]" /> Recent Searches
                   </h2>
                   <button
-                    onClick={handleClearHistory}
-                    className="text-xs text-[#A196B5] hover:text-rose-400 transition"
+                    onClick={handleClearRecent}
+                    className="text-[11px] text-[#A196B5] hover:text-rose-400"
                   >
-                    Clear history
+                    Clear
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {history.map((h) => (
+                  {recentSearches.items.map((item) => (
                     <button
-                      key={h.id}
-                      onClick={() => {
-                        setInput(h.query);
-                        setDebouncedQuery(h.query);
-                      }}
-                      className="px-3.5 py-1.5 rounded-full bg-[#1E162A] hover:bg-white/10 text-xs text-[#F7F4FF] border border-white/[0.06] transition"
+                      key={item.id}
+                      onClick={() => handleSelectQuery(item.query)}
+                      className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-[#7C3AED]/30 text-xs text-[#F7F4FF] transition"
                     >
-                      {h.query}
+                      {item.query}
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+
+            <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
+              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#A855F7]" /> Popular Searches
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {(popularSearches?.items || []).map((term) => (
+                  <button
+                    key={term}
+                    onClick={() => handleSelectQuery(term)}
+                    className="px-3 py-1.5 rounded-full bg-[#7C3AED]/15 hover:bg-[#7C3AED]/35 border border-[#7C3AED]/30 text-xs text-[#D8B4FE] transition"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Result Tabs */}
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'all', label: 'All Results' },
+                { id: 'songs', label: `Songs (${data?.songs?.length || 0})` },
+                { id: 'artists', label: `Artists (${data?.artists?.length || 0})` },
+                { id: 'albums', label: 'Albums' },
+                { id: 'videos', label: `Music Videos (${data?.musicVideos?.length || 0})` },
+                { id: 'genres', label: `Genres (${data?.genres?.length || 0})` },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id as typeof activeTab)}
+                  className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                    activeTab === t.id
+                      ? 'bg-[#7C3AED] text-white'
+                      : 'bg-[#171020] text-[#A196B5] hover:text-white border border-white/[0.06]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Songs */}
+            {(activeTab === 'all' || activeTab === 'songs') && data?.songs && data.songs.length > 0 && (
+              <section className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4 space-y-1">
+                <h2 className="text-sm font-bold text-[#F7F4FF] px-3 pb-2">Songs</h2>
+                {data.songs.map((song, idx) => (
+                  <SongRow
+                    key={song.videoId}
+                    song={song}
+                    index={idx}
+                    queue={data.songs}
+                    contextType="search"
+                  />
+                ))}
               </section>
             )}
 
-            {trending && trending.length > 0 && (
-              <section>
-                <h2 className="text-sm font-semibold text-[#F7F4FF] flex items-center gap-2 mb-3">
-                  <TrendingUp className="w-4 h-4 text-[#A855F7]" /> Trending Searches
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {trending.map((t) => (
-                    <button
-                      key={t.query}
-                      onClick={() => {
-                        setInput(t.query);
-                        setDebouncedQuery(t.query);
-                      }}
-                      className="px-4 py-2 rounded-full bg-[#171020] hover:bg-[#7C3AED]/20 hover:text-[#A855F7] text-xs font-medium text-[#F7F4FF] border border-white/[0.07] transition"
-                    >
-                      {t.query}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {genresList && genresList.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">Browse All Genres</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {genresList.map((g) => (
-                    <GenreCard key={g.id} genre={g} />
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        ) : isFetching && !results ? (
-          <div className="py-16 text-center text-sm text-[#A196B5]">
-            Searching TUNIFY catalog...
-          </div>
-        ) : results && results.totalResults === 0 ? (
-          <div className="rounded-2xl bg-[#171020] border border-white/[0.06] py-16 px-6 text-center">
-            <p className="text-lg font-semibold text-[#F7F4FF]">
-              No matches for &ldquo;{debouncedQuery}&rdquo;
-            </p>
-            <p className="text-sm text-[#A196B5] mt-1">
-              Try a different keyword, artist name, or clear your genre filter.
-            </p>
-          </div>
-        ) : results ? (
-          <div className="space-y-8">
-            {results.tracks.items.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">
-                  Songs ({results.tracks.total})
-                </h2>
-                <div className="rounded-2xl bg-[#171020] border border-white/[0.06] p-2">
-                  {results.tracks.items.map((track, idx) => (
-                    <TrackRow
-                      key={track.id}
-                      track={track}
-                      index={(page - 1) * 20 + idx}
-                      queue={results.tracks.items}
-                      context={{ type: 'search' }}
-                    />
-                  ))}
-                </div>
-                {type === 'tracks' && results.tracks.total > 20 && (
-                  <div className="flex items-center justify-center gap-3 mt-4">
-                    <button
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => p - 1)}
-                      className="px-4 py-2 rounded-xl bg-[#1E162A] text-xs disabled:opacity-40"
-                    >
-                      Previous
-                    </button>
-                    <span className="text-xs text-[#A196B5]">Page {page}</span>
-                    <button
-                      disabled={page * 20 >= results.tracks.total}
-                      onClick={() => setPage((p) => p + 1)}
-                      className="px-4 py-2 rounded-xl bg-[#1E162A] text-xs disabled:opacity-40"
-                    >
-                      Next
-                    </button>
+            {/* Artists */}
+            {(activeTab === 'all' || activeTab === 'artists') &&
+              data?.artists &&
+              data.artists.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-bold text-[#F7F4FF]">Artists &amp; Channels</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                    {data.artists.map((artist) => (
+                      <Link
+                        key={artist.channelId}
+                        href={`/channel/${artist.channelId}?name=${encodeURIComponent(artist.name)}`}
+                        className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.06] p-4 text-center transition"
+                      >
+                        <img
+                          src={artist.thumbnailUrl || ''}
+                          alt={artist.name}
+                          className="w-16 h-16 rounded-full object-cover mx-auto mb-2 border border-white/10"
+                        />
+                        <p className="text-xs font-semibold text-[#F7F4FF] truncate">
+                          {artist.name}
+                        </p>
+                        <p className="text-[10px] text-[#A196B5]">Artist Channel</p>
+                      </Link>
+                    ))}
                   </div>
+                </section>
+              )}
+
+            {/* Albums */}
+            {activeTab === 'albums' && (
+              <section className="space-y-3">
+                <h2 className="text-sm font-bold text-[#F7F4FF]">Albums &amp; Collections</h2>
+                {data?.albums?.length ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {data.albums.map((alb) => (
+                      <a
+                        key={alb.albumKey}
+                        href={alb.youtubePlaylistUrl || '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-2xl bg-[#171020] border border-white/[0.07] hover:border-[#7C3AED]/40 p-3 space-y-2 transition block"
+                      >
+                        {alb.thumbnailUrl && (
+                          <img
+                            src={alb.thumbnailUrl}
+                            alt={alb.title}
+                            className="w-full aspect-video rounded-xl object-cover"
+                          />
+                        )}
+                        <p className="text-xs font-bold text-[#F7F4FF] truncate">{alb.title}</p>
+                        <p className="text-[11px] text-[#A196B5] flex items-center justify-between">
+                          <span className="truncate">{alb.artistName}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </p>
+                      </a>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#A196B5]">No album playlists matched this query.</p>
                 )}
               </section>
             )}
 
-            {results.artists.items.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">
-                  Artists ({results.artists.total})
-                </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                  {results.artists.items.map((a) => (
-                    <ArtistCard key={a.id} artist={a} />
-                  ))}
-                </div>
-              </section>
+            {/* Music Videos */}
+            {activeTab === 'videos' && data?.musicVideos && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {data.musicVideos.map((song) => (
+                  <SongCard
+                    key={song.videoId}
+                    song={song}
+                    queue={data.musicVideos}
+                    contextType="search"
+                  />
+                ))}
+              </div>
             )}
 
-            {results.albums.items.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">
-                  Albums ({results.albums.total})
-                </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                  {results.albums.items.map((al) => (
-                    <AlbumCard key={al.id} album={al} />
-                  ))}
-                </div>
-              </section>
-            )}
+            {/* Matching Genres & Categories */}
+            {(activeTab === 'all' || activeTab === 'genres') &&
+              data?.genres &&
+              data.genres.length > 0 && (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-bold text-[#F7F4FF]">Matching Genres &amp; Regions</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {data.genres.map((cat) => (
+                      <Link
+                        key={cat.slug}
+                        href={`/explore?category=${cat.slug}`}
+                        className="px-4 py-2 rounded-full bg-[#171020] hover:bg-[#7C3AED] border border-white/10 text-xs font-medium text-[#D8B4FE] hover:text-white transition"
+                      >
+                        {cat.title} • {cat.groupTitle}
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-            {results.playlists.items.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">
-                  Playlists ({results.playlists.total})
-                </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                  {results.playlists.items.map((pl) => (
-                    <PlaylistCard key={pl.id} playlist={pl} />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {results.genres.items.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-[#F7F4FF] mb-3">Genres</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {results.genres.items.map((g) => (
-                    <GenreCard key={g.id} genre={g} />
-                  ))}
-                </div>
-              </section>
+            {/* Pagination */}
+            {(data?.pagination?.nextPageToken || data?.pagination?.prevPageToken) && (
+              <div className="flex items-center justify-center gap-3 pt-2">
+                {data.pagination.prevPageToken && (
+                  <button
+                    onClick={() => setPageToken(data.pagination.prevPageToken || undefined)}
+                    className="px-5 py-2 rounded-full bg-[#171020] border border-white/10 text-xs font-semibold text-white hover:bg-white/10"
+                  >
+                    Previous
+                  </button>
+                )}
+                {data.pagination.nextPageToken && (
+                  <button
+                    onClick={() => setPageToken(data.pagination.nextPageToken || undefined)}
+                    className="px-5 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold text-white"
+                  >
+                    Next Page
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        ) : null}
+        )}
       </div>
     </AppShell>
   );

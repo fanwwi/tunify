@@ -1,304 +1,205 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Compass, Play, Sparkles, Globe2 } from 'lucide-react';
+import { Compass, Loader2, Play, Clock } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { apiFetch } from '@/lib/api';
+import { SongCard } from '@/components/music/SongCard';
+import { ApiSetupNotice } from '@/components/music/ApiSetupNotice';
 import { usePlayerStore } from '@/store/player-store';
-import { GenreCard, AlbumCard, ArtistCard, PlaylistCard } from '@/components/music/MediaCards';
-import { TrackRow } from '@/components/music/TrackRow';
-import type { AlbumSummary, ArtistSummary, Genre, PlaylistSummary, Track } from '@/types';
-
-interface ExploreFeed {
-  genres: Genre[];
-  popularArtists: ArtistSummary[];
-  topTracks: Track[];
-  latestTracks: Track[];
-  trendingAlbums: AlbumSummary[];
-  newReleases: AlbumSummary[];
-  moodPlaylists: PlaylistSummary[];
-  editorialPlaylists: PlaylistSummary[];
-  featuredPlaylists: PlaylistSummary[];
-}
+import { apiFetch } from '@/lib/api';
+import type { DiscoveryCategory, DiscoveryGroup, YouTubeSong } from '@/types';
 
 function ExploreContent() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const activeGenre = searchParams.get('genre') || '';
-  const [tab, setTab] = useState<'top' | 'latest'>('top');
-  const [availability, setAvailability] = useState<string>('');
-  const [country, setCountry] = useState<string>('ALL');
-  const { playTrack } = usePlayerStore();
+  const initialGroup = (searchParams.get('group') as DiscoveryGroup['id']) || 'global';
+  const initialCategory = searchParams.get('category') || '';
 
-  const { data: trendingByCountry } = useQuery({
-    queryKey: ['trending-country', country],
+  const [activeGroup, setActiveGroup] = useState<DiscoveryGroup['id']>(initialGroup);
+  const [selectedSlug, setSelectedSlug] = useState<string>(initialCategory);
+  const [pageToken, setPageToken] = useState<string | undefined>(undefined);
+  const { playSong } = usePlayerStore();
+
+  const { data: directory } = useQuery({
+    queryKey: ['discovery-categories'],
     queryFn: () =>
       apiFetch<{
-        country: string;
-        tracks: Track[];
-        countries: Array<{ code: string; name: string; trackCount: number }>;
-      }>(`/catalog/trending?country=${encodeURIComponent(country)}&limit=10`),
+        groups: Array<DiscoveryGroup & { categories: DiscoveryCategory[] }>;
+        apiConfigured: boolean;
+      }>('/discovery/categories'),
   });
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['explore', activeGenre, availability],
-    queryFn: () => {
-      const p = new URLSearchParams();
-      if (activeGenre) p.set('genre', activeGenre);
-      if (availability) p.set('availability', availability);
-      const qs = p.toString();
-      return apiFetch<ExploreFeed>(`/catalog/explore${qs ? `?${qs}` : ''}`);
-    },
-  });
-
-  const selectGenre = (slug: string) => {
-    if (slug === activeGenre) {
-      router.push('/explore');
-    } else {
-      router.push(`/explore?genre=${encodeURIComponent(slug)}`);
+  // Sync initial category or default first category in group
+  useEffect(() => {
+    if (!directory?.groups) return;
+    if (selectedSlug) {
+      const foundGroup = directory.groups.find((g) =>
+        g.categories.some((c) => c.slug === selectedSlug),
+      );
+      if (foundGroup && foundGroup.id !== activeGroup) {
+        setActiveGroup(foundGroup.id);
+      }
+      return;
     }
-  };
+    const g = directory.groups.find((x) => x.id === activeGroup) || directory.groups[0];
+    if (g?.categories?.[0]) {
+      setSelectedSlug(g.categories[0].slug);
+    }
+  }, [directory, activeGroup, selectedSlug]);
 
-  const activeTracks = tab === 'top' ? data?.topTracks ?? [] : data?.latestTracks ?? [];
+  const { data: categoryData, isFetching } = useQuery({
+    queryKey: ['discovery-category-items', selectedSlug, pageToken],
+    queryFn: () => {
+      const qs = new URLSearchParams({ limit: '16' });
+      if (pageToken) qs.set('pageToken', pageToken);
+      return apiFetch<{
+        category: DiscoveryCategory;
+        items: YouTubeSong[];
+        nextPageToken: string | null;
+        updatedAt: string;
+        apiConfigured: boolean;
+        warning?: string;
+      }>(`/discovery/categories/${selectedSlug}?${qs.toString()}`);
+    },
+    enabled: Boolean(selectedSlug),
+  });
+
+  const currentGroup = directory?.groups.find((g) => g.id === activeGroup);
 
   return (
-    <AppShell>
-      <div className="space-y-9 min-w-0">
-        {/* Header & Availability Filter */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A855F7] flex items-center gap-1.5 mb-1">
-              <Compass className="w-3.5 h-3.5" /> Music Discovery
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF]">
-              {activeGenre
-                ? `Genre: ${data?.genres.find((g) => g.slug === activeGenre)?.name || activeGenre}`
-                : 'Explore TUNIFY'}
-            </h1>
-          </div>
+    <div className="space-y-6">
+      <div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A855F7] uppercase tracking-widest">
+          <Compass className="w-3.5 h-3.5" /> Lazy On-Demand Music Discovery Seed
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] mt-1">
+          Explore Global &amp; Regional Music
+        </h1>
+        <p className="text-xs sm:text-sm text-[#A196B5] mt-1">
+          Categories load on demand as you explore — covering Global Music, Kyrgyz Music, Kazakh
+          Music, Central Asia, and World Regions.
+        </p>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: '', label: 'All Catalog' },
-              { id: 'FULL_TRACK', label: 'Full Songs' },
-              { id: 'PREVIEW_ONLY', label: '30s Previews' },
-              { id: 'VIDEO', label: 'With Official Video' },
-            ].map((opt) => (
+      <ApiSetupNotice
+        apiConfigured={categoryData?.apiConfigured ?? directory?.apiConfigured}
+        warning={categoryData?.warning}
+      />
+
+      {/* 5 Top-Level Region Groups */}
+      <div className="flex flex-wrap gap-2">
+        {(directory?.groups || []).map((group) => (
+          <button
+            key={group.id}
+            onClick={() => {
+              setActiveGroup(group.id);
+              setPageToken(undefined);
+              if (group.categories[0]) setSelectedSlug(group.categories[0].slug);
+            }}
+            className={`px-4 py-2 rounded-full text-xs font-bold transition border ${
+              activeGroup === group.id
+                ? 'bg-[#7C3AED] text-white border-[#A855F7] shadow-[0_0_16px_-4px_rgba(168,85,247,0.8)]'
+                : 'bg-[#171020] text-[#A196B5] border-white/[0.07] hover:text-white'
+            }`}
+          >
+            {group.title} ({group.categories.length})
+          </button>
+        ))}
+      </div>
+
+      {/* Category Pills inside Selected Group */}
+      {currentGroup && (
+        <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-4 space-y-3">
+          <p className="text-xs text-[#A196B5]">{currentGroup.subtitle}</p>
+          <div className="flex flex-wrap gap-2">
+            {currentGroup.categories.map((cat) => (
               <button
-                key={opt.id}
-                onClick={() => setAvailability(opt.id)}
-                className={`px-3.5 py-2 rounded-full text-xs font-medium transition ${
-                  availability === opt.id
-                    ? 'bg-[#7C3AED] text-[#F7F4FF]'
-                    : 'bg-[#1E162A] text-[#A196B5] hover:text-white'
+                key={cat.slug}
+                onClick={() => {
+                  setSelectedSlug(cat.slug);
+                  setPageToken(undefined);
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition ${
+                  selectedSlug === cat.slug
+                    ? 'bg-[#A855F7] text-white'
+                    : 'bg-[#090710]/70 text-[#A196B5] hover:text-white border border-white/[0.06]'
                 }`}
               >
-                {opt.label}
+                {cat.title}
               </button>
             ))}
-            {activeGenre && (
-              <button
-                onClick={() => router.push('/explore')}
-                className="px-3.5 py-2 rounded-full bg-white/10 text-xs font-medium text-[#F7F4FF]"
-              >
-                Clear Genre ×
-              </button>
-            )}
           </div>
         </div>
+      )}
 
-        {/* Trending Worldwide & By Country */}
-        {trendingByCountry && (
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-              <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] flex items-center gap-2">
-                <Globe2 className="w-4 h-4 text-[#A855F7]" />
-                {country === 'ALL'
-                  ? 'Trending Worldwide'
-                  : `Trending in ${
-                      trendingByCountry.countries.find((c) => c.code === country)?.name || country
-                    }`}
-              </h2>
-              <select
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                className="px-3.5 py-2 rounded-xl bg-[#171020] border border-white/10 text-xs text-[#F7F4FF]"
-              >
-                <option value="ALL">Worldwide (All Regions)</option>
-                {trendingByCountry.countries.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name} ({c.trackCount})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="rounded-2xl bg-[#171020] border border-white/[0.06] p-1.5 sm:p-2">
-              {trendingByCountry.tracks.slice(0, 8).map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  queue={trendingByCountry.tracks}
-                  context={{ type: 'trending_country', id: country }}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+      {/* Selected Category Header & Cards */}
+      {categoryData?.category && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-[#F7F4FF]">{categoryData.category.title}</h2>
+            <p className="text-xs text-[#A196B5]">{categoryData.category.subtitle}</p>
+            {categoryData.updatedAt && (
+              <p className="text-[11px] text-[#A196B5]/75 mt-1 inline-flex items-center gap-1">
+                <Clock className="w-3 h-3" /> Refreshed{' '}
+                {new Date(categoryData.updatedAt).toLocaleTimeString()}
+              </p>
+            )}
+          </div>
+          {categoryData.items.length > 0 && (
+            <button
+              onClick={() => playSong(categoryData.items[0], categoryData.items, { type: 'discovery' })}
+              className="px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white text-xs font-bold inline-flex items-center gap-2 transition shrink-0"
+            >
+              <Play className="w-4 h-4 fill-current" /> Play Category
+            </button>
+          )}
+        </div>
+      )}
 
-        {/* Popular Artists */}
-        {data?.popularArtists?.length ? (
-          <section>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5">Popular Artists</h2>
-            <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 md:grid md:grid-cols-4 lg:grid-cols-6 md:overflow-visible">
-              {data.popularArtists.slice(0, 12).map((artist) => (
-                <div key={artist.id} className="w-[144px] sm:w-[164px] md:w-auto shrink-0 snap-start">
-                  <ArtistCard artist={artist} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Mood Collections */}
-        {data?.moodPlaylists?.length ? (
-          <section>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#A855F7]" /> Mood Collections
-            </h2>
-            <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 md:grid md:grid-cols-4 lg:grid-cols-5 md:overflow-visible">
-              {data.moodPlaylists.map((pl) => (
-                <div key={pl.id} className="w-[156px] sm:w-[172px] md:w-auto shrink-0 snap-start">
-                  <PlaylistCard playlist={pl} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Genre Collections */}
-        <section>
-          <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5">Genre Collections</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {data?.genres.map((g) => (
-              <GenreCard
-                key={g.id}
-                genre={g}
-                active={activeGenre === g.slug}
-                onClick={() => selectGenre(g.slug)}
+      {isFetching ? (
+        <div className="py-16 flex items-center justify-center gap-2 text-xs text-[#A196B5]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#A855F7]" /> Loading category from YouTube
+          Data API...
+        </div>
+      ) : categoryData?.items && categoryData.items.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {categoryData.items.map((song) => (
+              <SongCard
+                key={song.videoId}
+                song={song}
+                queue={categoryData.items}
+                contextType="discovery"
               />
             ))}
           </div>
-        </section>
-
-        {/* Trending Tracks & Latest Releases */}
-        <section>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
+          {categoryData.nextPageToken && (
+            <div className="flex justify-center pt-2">
               <button
-                onClick={() => setTab('top')}
-                className={`px-4 py-2 rounded-full text-xs font-semibold transition ${
-                  tab === 'top'
-                    ? 'bg-[#7C3AED] text-[#F7F4FF]'
-                    : 'bg-[#1E162A] text-[#A196B5] hover:text-white'
-                }`}
+                onClick={() => setPageToken(categoryData.nextPageToken || undefined)}
+                className="px-6 py-2.5 rounded-full bg-[#171020] hover:bg-[#7C3AED] border border-white/10 text-xs font-semibold text-white transition"
               >
-                Trending Tracks
-              </button>
-              <button
-                onClick={() => setTab('latest')}
-                className={`px-4 py-2 rounded-full text-xs font-semibold transition ${
-                  tab === 'latest'
-                    ? 'bg-[#7C3AED] text-[#F7F4FF]'
-                    : 'bg-[#1E162A] text-[#A196B5] hover:text-white'
-                }`}
-              >
-                Latest Releases
+                Load Next Page
               </button>
             </div>
-            {activeTracks[0] && (
-              <button
-                onClick={() => playTrack(activeTracks[0], activeTracks, { type: 'explore' })}
-                className="px-4 py-2 rounded-full bg-white/10 hover:bg-[#7C3AED] hover:text-[#F7F4FF] text-xs font-semibold transition flex items-center gap-1.5"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" /> Play All ({activeTracks.length})
-              </button>
-            )}
-          </div>
-
-          <div className="rounded-2xl bg-[#171020] border border-white/[0.06] p-1.5 sm:p-2">
-            {isLoading ? (
-              <div className="p-8 text-center text-sm text-[#A196B5]">Loading catalog...</div>
-            ) : activeTracks.length === 0 ? (
-              <div className="p-8 text-center text-sm text-[#A196B5]">
-                No tracks match the current filter.
-              </div>
-            ) : (
-              activeTracks.map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  queue={activeTracks}
-                  context={{ type: 'explore' }}
-                />
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Trending Albums */}
-        {data?.trendingAlbums?.length ? (
-          <section>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5">Trending Albums</h2>
-            <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 md:grid md:grid-cols-4 lg:grid-cols-6 md:overflow-visible">
-              {data.trendingAlbums.map((album) => (
-                <div key={album.id} className="w-[156px] sm:w-[172px] md:w-auto shrink-0 snap-start">
-                  <AlbumCard album={album} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* New Releases */}
-        {data?.newReleases?.length ? (
-          <section>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5">New Releases</h2>
-            <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 md:grid md:grid-cols-4 lg:grid-cols-6 md:overflow-visible">
-              {data.newReleases.map((album) => (
-                <div key={album.id} className="w-[156px] sm:w-[172px] md:w-auto shrink-0 snap-start">
-                  <AlbumCard album={album} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Editorial & Featured Playlists */}
-        {data?.editorialPlaylists?.length ? (
-          <section>
-            <h2 className="text-lg sm:text-xl font-bold text-[#F7F4FF] mb-3.5">
-              Editorial Collections
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-              {data.editorialPlaylists.map((pl) => (
-                <PlaylistCard key={pl.id} playlist={pl} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-      </div>
-    </AppShell>
+          )}
+        </>
+      ) : (
+        <div className="rounded-2xl bg-[#171020] border border-white/[0.06] p-10 text-center text-xs text-[#A196B5]">
+          Select any category above to load curated YouTube music discoveries.
+        </div>
+      )}
+    </div>
   );
 }
 
 export default function ExplorePage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#090710]" />}>
-      <ExploreContent />
-    </Suspense>
+    <AppShell>
+      <Suspense fallback={<div className="p-8 text-xs text-[#A196B5]">Loading Explore...</div>}>
+        <ExploreContent />
+      </Suspense>
+    </AppShell>
   );
 }

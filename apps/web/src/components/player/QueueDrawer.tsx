@@ -1,264 +1,181 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  X,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  Play,
-  History,
-  ListMusic,
-  Sparkles,
-} from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { X, Play, Trash2, ArrowUp, ArrowDown, Sparkles, Loader2 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
-import { apiFetch } from '@/lib/api';
-import { formatDuration, getFallbackGradient } from '@/lib/format';
-import type { Track } from '@/types';
+import { formatDuration } from '@/lib/format';
 
 export function QueueDrawer() {
   const {
     queueOpen,
     toggleQueueOpen,
-    currentTrack,
+    currentSong,
     queue,
     queueIndex,
-    recentTracks,
-    playTrack,
+    smartShuffleActive,
+    smartShuffleMode,
+    smartShuffleLoading,
+    playSong,
     removeFromQueue,
     moveQueueItem,
     clearUpcomingQueue,
-    addToQueue,
+    extendSmartShuffleQueue,
   } = usePlayerStore();
 
-  const [tab, setTab] = useState<'queue' | 'recent' | 'similar'>('queue');
-
-  const { data: similarTracks } = useQuery({
-    queryKey: ['similar-tracks', currentTrack?.id],
-    queryFn: () => apiFetch<Track[]>(`/recommendations/similar/${currentTrack!.id}?limit=8`),
-    enabled: Boolean(queueOpen && currentTrack?.id && tab === 'similar'),
-  });
-
-  const upcoming = queue
-    .map((track, idx) => ({ track, idx }))
-    .filter(({ idx }) => idx > queueIndex);
+  const upcoming = queue.slice(queueIndex + 1);
 
   return (
     <AnimatePresence>
       {queueOpen && (
         <motion.aside
-          initial={{ x: 360, opacity: 0 }}
+          initial={{ x: 380, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
-          exit={{ x: 360, opacity: 0 }}
+          exit={{ x: 380, opacity: 0 }}
           transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-          className="fixed top-0 right-0 bottom-20 z-30 w-full sm:w-88 bg-[#171020]/98 border-l border-white/[0.08] backdrop-blur-2xl flex flex-col"
+          className="fixed top-0 right-0 bottom-[58px] md:bottom-[84px] z-40 w-full sm:w-96 bg-[#171020]/98 border-l border-white/[0.08] backdrop-blur-2xl flex flex-col"
         >
-          <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07]">
-            <h2 className="font-semibold text-sm tracking-wide text-[#F7F4FF]">Playback Queue</h2>
-            <button
-              onClick={() => toggleQueueOpen(false)}
-              className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5 transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex gap-1 p-2 border-b border-white/[0.06] bg-[#090710]/40">
-            {[
-              { id: 'queue', label: 'Queue', icon: ListMusic },
-              { id: 'recent', label: 'Recent', icon: History },
-              { id: 'similar', label: 'Similar', icon: Sparkles },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
+          <div className="p-4 border-b border-white/[0.07] flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-[#F7F4FF] flex items-center gap-2">
+                Play Queue
+                {smartShuffleActive && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#7C3AED]/25 text-[#D8B4FE] text-[10px] font-semibold inline-flex items-center gap-1">
+                    <Sparkles className="w-2.5 h-2.5" /> {smartShuffleMode.replace(/_/g, ' ')}
+                  </span>
+                )}
+              </h2>
+              <p className="text-[11px] text-[#A196B5]">{queue.length} songs in session</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {upcoming.length > 0 && (
                 <button
-                  key={item.id}
-                  onClick={() => setTab(item.id as 'queue' | 'recent' | 'similar')}
-                  className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-                    tab === item.id
-                      ? 'bg-[#7C3AED]/20 text-[#A855F7]'
-                      : 'text-[#A196B5] hover:text-white'
-                  }`}
+                  onClick={clearUpcomingQueue}
+                  className="px-2.5 py-1 rounded-lg text-[11px] text-[#A196B5] hover:text-rose-400 hover:bg-white/5 transition"
                 >
-                  <Icon className="w-3.5 h-3.5" /> {item.label}
+                  Clear
                 </button>
-              );
-            })}
+              )}
+              <button
+                onClick={() => toggleQueueOpen(false)}
+                className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
-            {tab === 'queue' && (
-              <>
-                {currentTrack && (
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-[#A196B5] mb-2">
-                      Now Playing
+            {currentSong && (
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-[#A196B5] mb-2">
+                  Now Playing
+                </p>
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/30">
+                  <img
+                    src={currentSong.thumbnailUrl}
+                    alt={currentSong.title}
+                    className="w-11 h-11 rounded-lg object-cover shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-[#F7F4FF] truncate">
+                      {currentSong.title}
                     </p>
-                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#7C3AED]/10 border border-[#A855F7]/25">
-                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
-                        {currentTrack.coverUrl ? (
-                          <img src={currentTrack.coverUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(currentTrack.id)}`} />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#A855F7] truncate">{currentTrack.title}</p>
-                        <p className="text-[11px] text-[#A196B5] truncate">{currentTrack.artist.name}</p>
-                      </div>
-                      <span className="text-[11px] text-[#A196B5] tabular-nums">
-                        {formatDuration(currentTrack.duration)}
-                      </span>
-                    </div>
+                    <p className="text-[11px] text-[#D8B4FE] truncate">{currentSong.artist}</p>
                   </div>
-                )}
-
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-[11px] uppercase tracking-wider text-[#A196B5]">
-                      Up Next ({upcoming.length})
-                    </p>
-                    {upcoming.length > 0 && (
-                      <button
-                        onClick={clearUpcomingQueue}
-                        className="text-[11px] text-[#A196B5] hover:text-rose-400 transition"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  {upcoming.length === 0 ? (
-                    <p className="text-xs text-[#A196B5] py-8 text-center">
-                      No upcoming tracks in queue.
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {upcoming.map(({ track, idx }) => (
-                        <div
-                          key={`${track.id}-${idx}`}
-                          className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.04] transition"
-                        >
-                          <button
-                            onClick={() => playTrack(track, queue)}
-                            className="relative w-9 h-9 rounded-md overflow-hidden shrink-0"
-                          >
-                            {track.coverUrl ? (
-                              <img src={track.coverUrl} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <div className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(track.id)}`} />
-                            )}
-                            <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                              <Play className="w-3.5 h-3.5 text-white fill-current" />
-                            </span>
-                          </button>
-
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-medium text-[#F7F4FF] truncate">{track.title}</p>
-                            <p className="text-[11px] text-[#A196B5] truncate">{track.artist.name}</p>
-                          </div>
-
-                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                            <button
-                              onClick={() => moveQueueItem(idx, Math.max(queueIndex + 1, idx - 1))}
-                              className="p-1 text-[#A196B5] hover:text-white"
-                              title="Move up"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                            <button
-                              onClick={() => moveQueueItem(idx, Math.min(queue.length - 1, idx + 1))}
-                              className="p-1 text-[#A196B5] hover:text-white"
-                              title="Move down"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                            <button
-                              onClick={() => removeFromQueue(idx)}
-                              className="p-1 text-[#A196B5] hover:text-rose-400"
-                              title="Remove"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <span className="text-[11px] tabular-nums text-[#A196B5]">
+                    {formatDuration(currentSong.durationSec)}
+                  </span>
                 </div>
-              </>
-            )}
-
-            {tab === 'recent' && (
-              <div className="space-y-1.5">
-                {recentTracks.length === 0 ? (
-                  <p className="text-xs text-[#A196B5] py-8 text-center">No recent playback yet.</p>
-                ) : (
-                  recentTracks.map((track) => (
-                    <button
-                      key={track.id}
-                      onClick={() => playTrack(track, recentTracks)}
-                      className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-white/[0.04] text-left transition"
-                    >
-                      <div className="w-9 h-9 rounded-md overflow-hidden shrink-0">
-                        {track.coverUrl ? (
-                          <img src={track.coverUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(track.id)}`} />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#F7F4FF] truncate">{track.title}</p>
-                        <p className="text-[11px] text-[#A196B5] truncate">{track.artist.name}</p>
-                      </div>
-                      <span className="text-[11px] text-[#A196B5]">{formatDuration(track.duration)}</span>
-                    </button>
-                  ))
-                )}
               </div>
             )}
 
-            {tab === 'similar' && (
-              <div className="space-y-1.5">
-                {!currentTrack ? (
-                  <p className="text-xs text-[#A196B5] py-8 text-center">
-                    Play a track to discover sonically similar tracks.
-                  </p>
-                ) : !similarTracks?.length ? (
-                  <p className="text-xs text-[#A196B5] py-8 text-center">Finding similar tracks...</p>
-                ) : (
-                  similarTracks.map((track) => (
-                    <div
-                      key={track.id}
-                      className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.04] transition"
-                    >
-                      <button
-                        onClick={() => playTrack(track, similarTracks)}
-                        className="w-9 h-9 rounded-md overflow-hidden shrink-0"
-                      >
-                        {track.coverUrl ? (
-                          <img src={track.coverUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(track.id)}`} />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#F7F4FF] truncate">{track.title}</p>
-                        <p className="text-[11px] text-[#A196B5] truncate">{track.artist.name}</p>
-                      </div>
-                      <button
-                        onClick={() => addToQueue(track)}
-                        className="px-2 py-1 text-[11px] rounded-md bg-white/5 hover:bg-[#7C3AED]/20 hover:text-[#A855F7] text-[#A196B5] transition"
-                      >
-                        + Queue
-                      </button>
-                    </div>
-                  ))
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-[#A196B5]">
+                  Up Next ({upcoming.length})
+                </p>
+                {smartShuffleActive && (
+                  <button
+                    onClick={() => extendSmartShuffleQueue()}
+                    disabled={smartShuffleLoading}
+                    className="text-[11px] text-[#D8B4FE] hover:text-white inline-flex items-center gap-1"
+                  >
+                    {smartShuffleLoading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" />
+                    )}
+                    Add more picks
+                  </button>
                 )}
               </div>
-            )}
+
+              {upcoming.length === 0 ? (
+                <p className="text-xs text-[#A196B5] py-6 text-center">
+                  No upcoming songs in queue. Start Smart Shuffle or pick any song to build your
+                  rotation.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {upcoming.map((song, relIdx) => {
+                    const realIdx = queueIndex + 1 + relIdx;
+                    return (
+                      <div
+                        key={`${song.videoId}-${realIdx}`}
+                        className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.04] transition"
+                      >
+                        <button
+                          onClick={() => playSong(song, queue)}
+                          className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0"
+                        >
+                          <img
+                            src={song.thumbnailUrl}
+                            alt={song.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                            <Play className="w-3.5 h-3.5 text-white fill-current" />
+                          </span>
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-[#F7F4FF] truncate">{song.title}</p>
+                          <p className="text-[11px] text-[#A196B5] truncate">{song.artist}</p>
+                          {song.recommendationReason && (
+                            <p className="text-[10px] text-[#A855F7]/90 truncate">
+                              {song.recommendationReason}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                          <button
+                            onClick={() => moveQueueItem(realIdx, Math.max(queueIndex + 1, realIdx - 1))}
+                            className="p-1 text-[#A196B5] hover:text-white"
+                            title="Move up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => moveQueueItem(realIdx, Math.min(queue.length - 1, realIdx + 1))}
+                            className="p-1 text-[#A196B5] hover:text-white"
+                            title="Move down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => removeFromQueue(realIdx)}
+                            className="p-1 text-[#A196B5] hover:text-rose-400"
+                            title="Remove"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </motion.aside>
       )}

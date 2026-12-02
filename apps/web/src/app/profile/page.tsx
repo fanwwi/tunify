@@ -3,12 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Settings, BarChart3, User as UserIcon, Sparkles } from 'lucide-react';
+import { Settings, BarChart3, User as UserIcon, Sparkles, ListMusic } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
-import { PlaylistCard, ArtistCard } from '@/components/music/MediaCards';
-import type { ArtistSummary, Genre, PlaylistSummary } from '@/types';
+import type { PlaylistSummary } from '@/types';
 
 interface ProfileResponse {
   userId: string;
@@ -26,8 +25,13 @@ interface ProfileResponse {
     playlists: number;
     listeningHistory: number;
   };
-  favoriteGenres: Genre[];
-  followedArtists: ArtistSummary[];
+  favoriteGenres: string[];
+  favoriteArtists: Array<{
+    id: string;
+    channelId: string;
+    artistName: string;
+    thumbnailUrl?: string | null;
+  }>;
   publicPlaylists: PlaylistSummary[];
 }
 
@@ -47,7 +51,7 @@ export default function ProfilePage() {
           <UserIcon className="w-10 h-10 text-[#A855F7] mx-auto mb-3" />
           <h1 className="text-2xl font-bold text-[#F7F4FF]">User Profile</h1>
           <p className="text-sm text-[#A196B5] mt-2 mb-6">
-            Sign in to customize your profile, avatar, favorite genres, and playlists.
+            Sign in to customize your profile, avatar, regional preferences, and playlists.
           </p>
           <Link
             href="/login"
@@ -60,8 +64,8 @@ export default function ProfilePage() {
         <div className="py-20 text-center text-sm text-[#A196B5]">Loading profile...</div>
       ) : (
         <div className="space-y-9">
-          <section className="rounded-3xl bg-gradient-to-br from-[#A855F7]/15 via-[#171020] to-[#090710] border border-white/[0.08] p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
-            <div className="w-28 h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-2 border-[#A855F7]/50 bg-gradient-to-br from-[#A855F7] to-[#6D28D9] flex items-center justify-center text-3xl font-bold text-[#090710] shrink-0">
+          <section className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/25 via-[#171020] to-[#090710] border border-white/[0.08] p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
+            <div className="w-28 h-28 md:w-36 md:h-36 rounded-full overflow-hidden border-2 border-[#A855F7]/50 bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-3xl font-bold text-white shrink-0">
               {profile.avatarUrl ? (
                 <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -82,9 +86,9 @@ export default function ProfilePage() {
 
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-[#A196B5] mt-4">
                 <span><strong className="text-[#F7F4FF]">{profile.counts.playlists}</strong> Playlists</span>
-                <span><strong className="text-[#F7F4FF]">{profile.counts.likedTracks}</strong> Liked Songs</span>
+                <span><strong className="text-[#F7F4FF]">{profile.counts.likedTracks}</strong> Favorite Songs</span>
                 <span><strong className="text-[#F7F4FF]">{profile.counts.followers}</strong> Followers</span>
-                <span><strong className="text-[#F7F4FF]">{profile.counts.listeningHistory}</strong> Plays</span>
+                <span><strong className="text-[#F7F4FF]">{profile.counts.listeningHistory}</strong> TUNIFY Plays</span>
               </div>
             </div>
 
@@ -93,7 +97,7 @@ export default function ProfilePage() {
                 href="/history"
                 className="px-4 py-2.5 rounded-full bg-[#1E162A] hover:bg-white/10 border border-white/10 text-xs font-medium text-[#F7F4FF] flex items-center gap-1.5"
               >
-                <BarChart3 className="w-3.5 h-3.5 text-[#A855F7]" /> Stats
+                <BarChart3 className="w-3.5 h-3.5 text-[#A855F7]" /> Taste Profile
               </Link>
               <Link
                 href="/settings"
@@ -112,12 +116,11 @@ export default function ProfilePage() {
               <div className="flex flex-wrap gap-2">
                 {profile.favoriteGenres.map((g) => (
                   <Link
-                    key={g.id}
-                    href={`/explore?genre=${g.slug}`}
-                    className="px-4 py-2 rounded-full text-xs font-semibold border border-white/10 transition"
-                    style={{ backgroundColor: `${g.color}25`, color: '#F7F4FF' }}
+                    key={g}
+                    href={`/explore?category=${encodeURIComponent(g.toLowerCase())}`}
+                    className="px-4 py-2 rounded-full text-xs font-semibold bg-[#7C3AED]/20 border border-[#A855F7]/30 text-[#D8B4FE] hover:bg-[#7C3AED]/35 transition"
                   >
-                    {g.name}
+                    {g}
                   </Link>
                 ))}
               </div>
@@ -129,18 +132,49 @@ export default function ProfilePage() {
               <h2 className="text-xl font-bold text-[#F7F4FF] mb-4">Public Playlists</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 {profile.publicPlaylists.map((pl) => (
-                  <PlaylistCard key={pl.id} playlist={pl} />
+                  <Link
+                    key={pl.id}
+                    href={`/playlists/${pl.id}`}
+                    className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 space-y-3 transition"
+                  >
+                    <div className="aspect-square rounded-xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center">
+                      {pl.coverUrl ? (
+                        <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <ListMusic className="w-8 h-8 text-[#A855F7]" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#F7F4FF] truncate">{pl.title}</p>
+                      <p className="text-xs text-[#A196B5]">{pl._count?.items ?? 0} songs</p>
+                    </div>
+                  </Link>
                 ))}
               </div>
             </section>
           )}
 
-          {profile.followedArtists.length > 0 && (
+          {profile.favoriteArtists.length > 0 && (
             <section>
               <h2 className="text-xl font-bold text-[#F7F4FF] mb-4">Favorite Artists</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                {profile.followedArtists.map((a) => (
-                  <ArtistCard key={a.id} artist={a} />
+                {profile.favoriteArtists.map((a) => (
+                  <Link
+                    key={a.id}
+                    href={`/channel/${a.channelId}?name=${encodeURIComponent(a.artistName)}`}
+                    className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 text-center transition"
+                  >
+                    <div className="w-16 h-16 mx-auto rounded-full bg-[#7C3AED]/20 overflow-hidden mb-2 flex items-center justify-center">
+                      {a.thumbnailUrl ? (
+                        <img src={a.thumbnailUrl} alt={a.artistName} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-lg font-bold text-[#D8B4FE]">
+                          {a.artistName.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-bold text-[#F7F4FF] truncate">{a.artistName}</p>
+                  </Link>
                 ))}
               </div>
             </section>

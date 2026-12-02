@@ -31,15 +31,16 @@ class UpdateProfileDto {
 }
 
 class UpdatePreferencesDto {
-  @IsOptional() @IsString() audioQuality?: string;
+  @IsOptional() @IsString() countryCode?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) preferredLanguages?: string[];
+  @IsOptional() @IsArray() @IsString({ each: true }) preferredRegions?: string[];
+  @IsOptional() @IsArray() @IsString({ each: true }) favoriteGenres?: string[];
   @IsOptional() @IsBoolean() explicitFilter?: boolean;
   @IsOptional() @IsBoolean() autoplay?: boolean;
-  @IsOptional() @IsNumber() @Min(0) @Max(12) crossfadeSeconds?: number;
   @IsOptional() @IsNumber() @Min(0) @Max(1) volume?: number;
   @IsOptional() @IsString() repeatMode?: string;
   @IsOptional() @IsBoolean() shuffle?: boolean;
-  @IsOptional() @IsArray() @IsString({ each: true }) favoriteGenreIds?: string[];
-  @IsOptional() @IsArray() @IsString({ each: true }) favoriteArtistIds?: string[];
+  @IsOptional() @IsString() smartShuffleMode?: string;
 }
 
 class CreateReportDto {

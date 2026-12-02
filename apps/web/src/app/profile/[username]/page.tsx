@@ -1,15 +1,15 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, UserCheck } from 'lucide-react';
+import { UserPlus, UserCheck, ListMusic } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
-import { PlaylistCard, ArtistCard } from '@/components/music/MediaCards';
 import { useToast } from '@/components/providers/ToastProvider';
-import type { ArtistSummary, PlaylistSummary } from '@/types';
+import type { PlaylistSummary } from '@/types';
 
 interface PublicProfile {
   userId: string;
@@ -19,7 +19,12 @@ interface PublicProfile {
   avatarUrl?: string | null;
   isFollowing: boolean;
   counts: { followers: number; followingUsers: number; playlists: number };
-  followedArtists: ArtistSummary[];
+  favoriteArtists: Array<{
+    id: string;
+    channelId: string;
+    artistName: string;
+    thumbnailUrl?: string | null;
+  }>;
   publicPlaylists: PlaylistSummary[];
 }
 
@@ -59,7 +64,7 @@ export default function PublicUserProfilePage() {
       ) : (
         <div className="space-y-8">
           <section className="rounded-3xl bg-[#171020] border border-white/[0.08] p-8 flex flex-col sm:flex-row items-center gap-6">
-            <div className="w-28 h-28 rounded-full overflow-hidden bg-gradient-to-br from-[#A855F7] to-[#6D28D9] flex items-center justify-center text-3xl font-bold text-[#090710]">
+            <div className="w-28 h-28 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-3xl font-bold text-white">
               {profile.avatarUrl ? (
                 <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -97,18 +102,20 @@ export default function PublicUserProfilePage() {
               <h2 className="text-xl font-bold text-[#F7F4FF] mb-4">Public Playlists</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 {profile.publicPlaylists.map((pl) => (
-                  <PlaylistCard key={pl.id} playlist={pl} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {profile.followedArtists.length > 0 && (
-            <section>
-              <h2 className="text-xl font-bold text-[#F7F4FF] mb-4">Following Artists</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                {profile.followedArtists.map((a) => (
-                  <ArtistCard key={a.id} artist={a} />
+                  <Link
+                    key={pl.id}
+                    href={`/playlists/${pl.id}`}
+                    className="rounded-2xl bg-[#171020] hover:bg-[#1E152B] border border-white/[0.07] p-4 space-y-3 transition"
+                  >
+                    <div className="aspect-square rounded-xl bg-[#7C3AED]/20 overflow-hidden flex items-center justify-center">
+                      {pl.coverUrl ? (
+                        <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <ListMusic className="w-8 h-8 text-[#A855F7]" />
+                      )}
+                    </div>
+                    <p className="text-sm font-bold text-[#F7F4FF] truncate">{pl.title}</p>
+                  </Link>
                 ))}
               </div>
             </section>

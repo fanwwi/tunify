@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { PlaybackEventType } from '@prisma/client';
+import { PlaybackEventType, VideoContentType } from '@prisma/client';
 import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { PlaybackService } from './playback.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -17,21 +17,35 @@ import { OptionalJwtAuthGuard } from '../../common/guards/optional-jwt-auth.guar
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 class RecordPlaybackEventDto {
-  @IsString() trackId: string;
+  @IsString() videoId: string;
   @IsEnum(PlaybackEventType) eventType: PlaybackEventType;
   @IsOptional() @IsNumber() @Min(0) positionMs?: number;
+  @IsOptional() @IsNumber() @Min(0) durationMs?: number;
   @IsOptional() @IsNumber() @Min(0) durationPlayed?: number;
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() artist?: string;
+  @IsOptional() @IsString() channelId?: string;
+  @IsOptional() @IsString() channelTitle?: string;
+  @IsOptional() @IsString() thumbnailUrl?: string;
+  @IsOptional() @IsNumber() durationSec?: number;
+  @IsOptional() @IsString() genre?: string;
+  @IsOptional() @IsString() countryCode?: string;
+  @IsOptional() @IsString() language?: string;
+  @IsOptional() @IsString() category?: string;
+  @IsOptional() @IsEnum(VideoContentType) contentType?: VideoContentType;
   @IsOptional() @IsString() contextType?: string;
   @IsOptional() @IsString() contextId?: string;
+  @IsOptional() @IsString() smartShuffleMode?: string;
   @IsOptional() @IsString() sessionId?: string;
 }
 
 class SavePlaybackStateDto {
-  @IsOptional() @IsString() lastTrackId?: string;
+  @IsOptional() @IsString() lastVideoId?: string;
   @IsOptional() @IsNumber() @Min(0) lastPositionSec?: number;
   @IsOptional() @IsNumber() @Min(0) @Max(1) volume?: number;
   @IsOptional() @IsString() repeatMode?: string;
   @IsOptional() @IsBoolean() shuffle?: boolean;
+  @IsOptional() @IsString() smartShuffleMode?: string;
 }
 
 @ApiTags('Playback & Telemetry')

@@ -8,18 +8,17 @@ import { StorageModule } from './storage/storage.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
+import { YouTubeModule } from './modules/youtube/youtube.module';
+import { DiscoveryModule } from './modules/discovery/discovery.module';
+import { TasteModule } from './modules/taste/taste.module';
+import { SmartShuffleModule } from './modules/smart-shuffle/smart-shuffle.module';
 import { LibraryModule } from './modules/library/library.module';
 import { PlaybackModule } from './modules/playback/playback.module';
-import { RecommendationsModule } from './modules/recommendations/recommendations.module';
-import { CatalogModule } from './modules/catalog/catalog.module';
 import { SearchModule } from './modules/search/search.module';
 import { PlaylistsModule } from './modules/playlists/playlists.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
-import { RoomsModule } from './modules/rooms/rooms.module';
-import { ArtistStudioModule } from './modules/artist-studio/artist-studio.module';
-import { IngestionModule } from './modules/ingestion/ingestion.module';
-import { AdminModule } from './modules/admin/admin.module';
 import { LyricsModule } from './modules/lyrics/lyrics.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -35,18 +34,17 @@ import { HealthController } from './health.controller';
     CacheModule,
     StorageModule,
     AuditModule,
+    YouTubeModule,
     AuthModule,
     UsersModule,
+    DiscoveryModule,
+    TasteModule,
+    SmartShuffleModule,
     LibraryModule,
     PlaybackModule,
-    RecommendationsModule,
-    CatalogModule,
     SearchModule,
     PlaylistsModule,
     AnalyticsModule,
-    RoomsModule,
-    ArtistStudioModule,
-    IngestionModule,
     LyricsModule,
     AdminModule,
   ],

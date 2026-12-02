@@ -8,20 +8,13 @@ datasource db {
 }
 
 // ==========================================
-// ENUMS
+// TUNIFY 5.0 — ENUMS
 // ==========================================
 
 enum Role {
   USER
   ARTIST
   ADMIN
-}
-
-enum AlbumType {
-  ALBUM
-  SINGLE
-  EP
-  COMPILATION
 }
 
 enum ContentStatus {
@@ -32,23 +25,20 @@ enum ContentStatus {
   ARCHIVED
 }
 
-enum PlaybackAvailability {
-  FULL_STREAM
-  FULL_TRACK
-  PREVIEW_ONLY
-  VIDEO_ONLY
-  METADATA_ONLY
+enum VideoContentType {
+  OFFICIAL_MUSIC_VIDEO
+  OFFICIAL_AUDIO
+  LIVE_PERFORMANCE
+  LYRIC_VIDEO
+  COVER
+  REMIX
+  OTHER
 }
 
 enum LyricsFormat {
   PLAIN
   LRC
   WORD_TIMED
-}
-
-enum SubtitleFormat {
-  VTT
-  SRT
 }
 
 enum PlaybackEventType {
@@ -58,22 +48,21 @@ enum PlaybackEventType {
   SEEK
   SKIP
   COMPLETE
-  BUFFER
+  REPLAY
+  LIKE
+  DISLIKE
+  ADD_TO_PLAYLIST
   ERROR
 }
 
-enum RecommendationFeedback {
-  NONE
+enum RecommendationFeedbackAction {
+  SERVED
   CLICKED
   PLAYED
+  COMPLETED
+  SKIPPED
   LIKED
   DISMISSED
-}
-
-enum RoomParticipantRole {
-  HOST
-  MODERATOR
-  LISTENER
 }
 
 enum StorageProvider {
@@ -81,19 +70,12 @@ enum StorageProvider {
   S3
 }
 
-enum IngestionStatus {
-  PENDING
-  RUNNING
-  COMPLETED
-  FAILED
-}
-
 enum ReportTargetType {
-  TRACK
-  ALBUM
-  ARTIST
+  VIDEO
+  CHANNEL
   PLAYLIST
   USER
+  LYRICS
 }
 
 enum ReportStatus {
@@ -104,50 +86,45 @@ enum ReportStatus {
 }
 
 // ==========================================
-// 1. USERS, AUTH & PROFILES
+// 1. USERS, AUTH & PROFILES (PRESERVED)
 // ==========================================
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String?   @map("password_hash")
-  role         Role      @default(USER)
-  googleId     String?   @unique @map("google_id")
-  isActive     Boolean   @default(true) @map("is_active")
-  emailVerified Boolean  @default(false) @map("email_verified")
-  lastLoginAt  DateTime? @map("last_login_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String?   @map("password_hash")
+  role          Role      @default(USER)
+  googleId      String?   @unique @map("google_id")
+  isActive      Boolean   @default(true) @map("is_active")
+  emailVerified Boolean   @default(false) @map("email_verified")
+  lastLoginAt   DateTime? @map("last_login_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   profile                 UserProfile?
   preferences             UserPreference?
+  tasteProfile            UserTasteProfile?
   refreshTokens           RefreshToken[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
-  recentlyViewedAlbums    RecentlyViewedAlbum[]
-  artistProfile           Artist?
-  followedArtists      ArtistFollower[]
-  playlists            Playlist[]
-  playlistTracksAdded  PlaylistTrack[]       @relation("PlaylistTrackAdder")
-  followedPlaylists    PlaylistFollower[]
-  likedTracks          LikedTrack[]
-  listeningHistory     ListeningHistory[]
-  playbackEvents       PlaybackEvent[]
-  recommendations      Recommendation[]
-  hostedRooms          ListeningRoom[]       @relation("RoomHost")
-  roomParticipations   RoomParticipant[]
-  roomQueueItems       RoomQueueItem[]
-  uploadedAssets       StorageAsset[]
-  searchHistory        SearchHistory[]
-  reportsFiled         Report[]              @relation("ReportReporter")
-  reportsResolved         Report[]                 @relation("ReportResolver")
-  reviewedReleases        ArtistRelease[]          @relation("ReleaseReviewer")
-  submittedLyrics         TrackLyrics[]            @relation("LyricsSubmitter")
-  reviewedLyrics          TrackLyrics[]            @relation("LyricsReviewer")
-  submittedSubtitles      TrackSubtitle[]          @relation("SubtitleSubmitter")
+  playlists               Playlist[]
+  playlistItemsAdded      PlaylistItem[]            @relation("PlaylistItemAdder")
+  followedPlaylists       PlaylistFollower[]
+  favoriteSongs           FavoriteSong[]
+  favoriteArtists         FavoriteArtist[]
+  favoriteAlbums          FavoriteAlbum[]
+  recentlyPlayed          RecentlyPlayed[]
+  playbackInteractions    PlaybackInteraction[]
+  recommendationFeedback  RecommendationFeedback[]
+  uploadedAssets          StorageAsset[]
+  searchHistory           SearchHistory[]
+  reportsFiled            Report[]                  @relation("ReportReporter")
+  reportsResolved         Report[]                  @relation("ReportResolver")
+  submittedLyrics         VideoLyrics[]             @relation("LyricsSubmitter")
+  reviewedLyrics          VideoLyrics[]             @relation("LyricsReviewer")
   auditLogs               AuditLog[]
-  followingUsers       UserFollow[]          @relation("UserFollowing")
-  followers            UserFollow[]          @relation("UserFollowers")
+  followingUsers          UserFollow[]              @relation("UserFollowing")
+  followers               UserFollow[]              @relation("UserFollowers")
 
   @@index([role])
   @@index([createdAt])
@@ -235,242 +212,98 @@ model EmailVerificationToken {
   @@map("email_verification_tokens")
 }
 
-// ==========================================
-// 2. MUSIC CATALOG
-// ==========================================
+model UserPreference {
+  id                 String   @id @default(cuid())
+  userId             String   @unique @map("user_id")
+  countryCode        String   @default("KG") @map("country_code")
+  preferredLanguages String[] @default(["en", "ru", "ky"]) @map("preferred_languages")
+  preferredRegions   String[] @default(["global", "kyrgyz", "kazakh", "central_asia"]) @map("preferred_regions")
+  favoriteGenres     String[] @default([]) @map("favorite_genres")
+  explicitFilter     Boolean  @default(false) @map("explicit_filter")
+  autoplay           Boolean  @default(true)
+  volume             Float    @default(0.8)
+  repeatMode         String   @default("off") @map("repeat_mode") // off, all, one
+  shuffle            Boolean  @default(false)
+  smartShuffleMode   String   @default("my_taste") @map("smart_shuffle_mode")
+  lastVideoId        String?  @map("last_video_id")
+  lastPositionSec    Float    @default(0) @map("last_position_sec")
+  updatedAt          DateTime @updatedAt @map("updated_at")
 
-model Artist {
-  id               String   @id @default(cuid())
-  userId           String?  @unique @map("user_id")
-  name             String
-  slug             String   @unique
-  bio              String?  @db.Text
-  imageUrl         String?  @map("image_url")
-  coverUrl         String?  @map("cover_url")
-  country          String?
-  region           String?
-  verified         Boolean  @default(false)
-  monthlyListeners Int      @default(0) @map("monthly_listeners")
-  popularity       Int      @default(0)
-  genres           String[] @default([])
-  externalUrls     Json?    @map("external_urls")
-  sourceProvider   String?  @map("source_provider")
-  sourceId         String?  @map("source_id")
-  musicBrainzId    String?  @map("musicbrainz_id")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  user      User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
-  albums    Album[]
-  tracks    Track[]
-  followers ArtistFollower[]
-  releases  ArtistRelease[]
-
-  @@unique([sourceProvider, sourceId])
-  @@index([name])
-  @@index([region])
-  @@index([country])
-  @@index([popularity(sort: Desc)])
-  @@index([monthlyListeners(sort: Desc)])
-  @@map("artists")
-}
-
-model ArtistFollower {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  artistId  String   @map("artist_id")
-  createdAt DateTime @default(now()) @map("created_at")
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, artistId])
-  @@index([artistId])
-  @@map("artist_followers")
-}
-
-model Album {
-  id             String        @id @default(cuid())
-  title          String
-  slug           String        @unique
-  artistId       String        @map("artist_id")
-  albumType      AlbumType     @default(ALBUM) @map("album_type")
-  releaseDate    DateTime?     @map("release_date")
-  coverUrl       String?       @map("cover_url")
-  description    String?       @db.Text
-  label          String?
-  popularity     Int           @default(0)
-  externalUrls   Json?         @map("external_urls")
-  status         ContentStatus @default(PUBLISHED)
-  sourceProvider String?       @map("source_provider")
-  sourceId       String?       @map("source_id")
-  musicBrainzId  String?       @map("musicbrainz_id")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-
-  artist           Artist                @relation(fields: [artistId], references: [id], onDelete: Cascade)
-  tracks           Track[]
-  releases         ArtistRelease[]
-  recentlyViewedBy RecentlyViewedAlbum[]
-
-  @@unique([sourceProvider, sourceId])
-  @@index([artistId])
-  @@index([title])
-  @@index([releaseDate(sort: Desc)])
-  @@index([status])
-  @@map("albums")
-}
-
-model Track {
-  id             String        @id @default(cuid())
-  title          String
-  slug           String        @unique
-  artistId       String        @map("artist_id")
-  albumId        String?       @map("album_id")
-  duration       Int           // seconds
-  trackNumber    Int           @default(1) @map("track_number")
-  discNumber     Int           @default(1) @map("disc_number")
-  releaseDate          DateTime?            @map("release_date")
-  coverUrl             String?              @map("cover_url")
-  audioUrl             String?              @map("audio_url")
-  previewUrl           String?              @map("preview_url")
-  playbackAvailability PlaybackAvailability @default(FULL_STREAM) @map("playback_availability")
-  isrc                 String?
-  countryCode          String?              @map("country_code")
-  videoProvider        String?              @map("video_provider")
-  videoId              String?              @map("video_id")
-  videoEmbedUrl        String?              @map("video_embed_url")
-  hasLyrics            Boolean              @default(false) @map("has_lyrics")
-  hasSubtitles         Boolean              @default(false) @map("has_subtitles")
-  externalUrls         Json?                @map("external_urls")
-  popularity           Int                  @default(0)
-  storageKey           String?              @map("storage_key")
-  mimeType       String        @default("audio/mpeg") @map("mime_type")
-  bitrate        Int?
-  sourceProvider String        @map("source_provider")
-  sourceId       String        @map("source_id")
-  licenseType    String        @map("license_type")
-  licenseUrl     String?       @map("license_url")
-  attribution    String        @db.Text
-  explicit       Boolean       @default(false)
-  playCount      Int           @default(0) @map("play_count")
-  status         ContentStatus @default(PUBLISHED)
-  bpm            Int?
-  energy         Float?
-  valence        Float?
-  acousticness   Float?
-  lyrics         String?       @db.Text
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-
-  artist           Artist             @relation(fields: [artistId], references: [id], onDelete: Cascade)
-  album            Album?             @relation(fields: [albumId], references: [id], onDelete: SetNull)
-  genres           TrackGenre[]
-  playlistEntries  PlaylistTrack[]
-  likes            LikedTrack[]
-  listeningHistory ListeningHistory[]
-  playbackEvents   PlaybackEvent[]
-  recommendations  Recommendation[]
-  activeInRooms    ListeningRoom[]    @relation("RoomCurrentTrack")
-  roomQueueItems   RoomQueueItem[]
-  lyricsEntries    TrackLyrics[]
-  subtitles        TrackSubtitle[]
-
-  @@unique([sourceProvider, sourceId])
-  @@index([artistId])
-  @@index([albumId])
-  @@index([title])
-  @@index([isrc])
-  @@index([countryCode])
-  @@index([playbackAvailability, status])
-  @@index([popularity(sort: Desc)])
-  @@index([playCount(sort: Desc)])
-  @@index([releaseDate(sort: Desc)])
-  @@index([status])
-  @@index([createdAt(sort: Desc)])
-  @@map("tracks")
-}
-
-model TrackLyrics {
-  id             String        @id @default(cuid())
-  trackId        String        @map("track_id")
-  language       String        @default("en") // en, ru, ky, ko, es, tr, ar, uz...
-  label          String        @default("English")
-  format         LyricsFormat  @default(LRC)
-  content        String        @db.Text
-  linesJson      Json?         @map("lines_json")
-  isTranslation  Boolean       @default(false) @map("is_translation")
-  sourceProvider String        @map("source_provider")
-  attribution    String        @db.Text
-  status         ContentStatus @default(PUBLISHED)
-  submittedById  String?       @map("submitted_by_id")
-  reviewedById   String?       @map("reviewed_by_id")
-  reviewedAt     DateTime?     @map("reviewed_at")
-  reviewNotes    String?       @db.Text @map("review_notes")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-
-  track       Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  submittedBy User? @relation("LyricsSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
-  reviewedBy  User? @relation("LyricsReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-
-  @@unique([trackId, language, isTranslation])
-  @@index([trackId, status])
-  @@index([status, createdAt(sort: Desc)])
-  @@map("track_lyrics")
-}
-
-model TrackSubtitle {
-  id             String         @id @default(cuid())
-  trackId        String         @map("track_id")
-  language       String         @default("en")
-  label          String         @default("English")
-  format         SubtitleFormat @default(VTT)
-  content        String         @db.Text
-  sourceProvider String         @map("source_provider")
-  attribution    String         @db.Text
-  status         ContentStatus  @default(PUBLISHED)
-  submittedById  String?        @map("submitted_by_id")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
-
-  track       Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  submittedBy User? @relation("SubtitleSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
-
-  @@unique([trackId, language])
-  @@index([trackId, status])
-  @@map("track_subtitles")
-}
-
-model Genre {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  slug        String   @unique
-  description String?  @db.Text
-  color       String   @default("#A78BFA")
-  imageUrl    String?  @map("image_url")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  tracks TrackGenre[]
-
-  @@map("genres")
-}
-
-model TrackGenre {
-  trackId String @map("track_id")
-  genreId String @map("genre_id")
-
-  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  genre Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
-
-  @@id([trackId, genreId])
-  @@index([genreId])
-  @@map("track_genres")
+  @@map("user_preferences")
 }
 
 // ==========================================
-// 3. PLAYLISTS & LIBRARY
+// 2. USER FAVORITES & PERSONAL LIBRARY
+// (Stores user references to YouTube video IDs / channels — never a mirror of YouTube catalog)
+// ==========================================
+
+model FavoriteSong {
+  id                  String           @id @default(cuid())
+  userId              String           @map("user_id")
+  videoId             String           @map("video_id")
+  titleRef            String           @map("title_ref")
+  artistRef           String           @map("artist_ref")
+  channelId           String?          @map("channel_id")
+  channelTitle        String?          @map("channel_title")
+  thumbnailUrl        String?          @map("thumbnail_url")
+  durationSec         Int              @default(0) @map("duration_sec")
+  genre               String?
+  countryCode         String?          @map("country_code")
+  language            String?
+  contentType         VideoContentType @default(OTHER) @map("content_type")
+  verifiedOfficial    Boolean          @default(false) @map("verified_official")
+  metadataRefreshedAt DateTime         @default(now()) @map("metadata_refreshed_at")
+  createdAt           DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([videoId])
+  @@map("favorite_songs")
+}
+
+model FavoriteArtist {
+  id                  String   @id @default(cuid())
+  userId              String   @map("user_id")
+  channelId           String   @map("channel_id")
+  artistName          String   @map("artist_name")
+  thumbnailUrl        String?  @map("thumbnail_url")
+  countryCode         String?  @map("country_code")
+  genres              String[] @default([])
+  metadataRefreshedAt DateTime @default(now()) @map("metadata_refreshed_at")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, channelId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_artists")
+}
+
+model FavoriteAlbum {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  albumKey     String   @map("album_key")
+  title        String
+  artistName   String   @map("artist_name")
+  channelId    String?  @map("channel_id")
+  thumbnailUrl String?  @map("thumbnail_url")
+  releaseYear  String?  @map("release_year")
+  videoIds     String[] @default([]) @map("video_ids")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, albumKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_albums")
+}
+
+// ==========================================
+// 3. USER PLAYLISTS & COLLABORATION (PRESERVED)
 // ==========================================
 
 model Playlist {
@@ -489,7 +322,7 @@ model Playlist {
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  tracks    PlaylistTrack[]
+  items     PlaylistItem[]
   followers PlaylistFollower[]
 
   @@index([ownerId])
@@ -498,21 +331,31 @@ model Playlist {
   @@map("playlists")
 }
 
-model PlaylistTrack {
-  id         String   @id @default(cuid())
-  playlistId String   @map("playlist_id")
-  trackId    String   @map("track_id")
-  position   Int
-  addedById  String?  @map("added_by_id")
-  addedAt    DateTime @default(now()) @map("added_at")
+model PlaylistItem {
+  id                  String           @id @default(cuid())
+  playlistId          String           @map("playlist_id")
+  videoId             String           @map("video_id")
+  position            Int
+  titleRef            String           @map("title_ref")
+  artistRef           String           @map("artist_ref")
+  channelId           String?          @map("channel_id")
+  channelTitle        String?          @map("channel_title")
+  thumbnailUrl        String?          @map("thumbnail_url")
+  durationSec         Int              @default(0) @map("duration_sec")
+  genre               String?
+  countryCode         String?          @map("country_code")
+  language            String?
+  contentType         VideoContentType @default(OTHER) @map("content_type")
+  metadataRefreshedAt DateTime         @default(now()) @map("metadata_refreshed_at")
+  addedById           String?          @map("added_by_id")
+  addedAt             DateTime         @default(now()) @map("added_at")
 
   playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
-  track    Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  addedBy  User?    @relation("PlaylistTrackAdder", fields: [addedById], references: [id], onDelete: SetNull)
+  addedBy  User?    @relation("PlaylistItemAdder", fields: [addedById], references: [id], onDelete: SetNull)
 
-  @@unique([playlistId, trackId])
+  @@unique([playlistId, videoId])
   @@index([playlistId, position])
-  @@map("playlist_tracks")
+  @@map("playlist_items")
 }
 
 model PlaylistFollower {
@@ -529,121 +372,113 @@ model PlaylistFollower {
   @@map("playlist_followers")
 }
 
-model LikedTrack {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  trackId   String   @map("track_id")
-  createdAt DateTime @default(now()) @map("created_at")
-
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, trackId])
-  @@index([userId, createdAt(sort: Desc)])
-  @@index([trackId])
-  @@map("liked_tracks")
-}
-
-model RecentlyViewedAlbum {
-  id       String   @id @default(cuid())
-  userId   String   @map("user_id")
-  albumId  String   @map("album_id")
-  viewedAt DateTime @default(now()) @map("viewed_at")
-
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  album Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, albumId])
-  @@index([userId, viewedAt(sort: Desc)])
-  @@map("recently_viewed_albums")
-}
-
 // ==========================================
-// 4. LISTENING HISTORY, TELEMETRY & RECOMMENDATIONS
+// 4. RECENTLY PLAYED, TASTE PROFILE & SMART SHUFFLE FEEDBACK
 // ==========================================
 
-model ListeningHistory {
-  id             String   @id @default(cuid())
-  userId         String   @map("user_id")
-  trackId        String   @map("track_id")
-  durationPlayed Int      @default(0) @map("duration_played") // seconds
-  completed      Boolean  @default(false)
-  contextType    String?  @map("context_type") // album, playlist, search, radio, room
-  contextId      String?  @map("context_id")
-  playedAt       DateTime @default(now()) @map("played_at")
-
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-
-  @@index([userId, playedAt(sort: Desc)])
-  @@index([trackId, playedAt(sort: Desc)])
-  @@map("listening_history")
-}
-
-model PlaybackEvent {
-  id         String            @id @default(cuid())
-  userId     String?           @map("user_id")
-  trackId    String            @map("track_id")
-  eventType  PlaybackEventType @map("event_type")
-  positionMs Int               @default(0) @map("position_ms")
-  sessionId  String?           @map("session_id")
-  metadata   Json?
-  createdAt  DateTime          @default(now()) @map("created_at")
-
-  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
-  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt(sort: Desc)])
-  @@index([trackId, eventType])
-  @@map("playback_events")
-}
-
-model UserPreference {
-  id                String   @id @default(cuid())
-  userId            String   @unique @map("user_id")
-  audioQuality      String   @default("high") @map("audio_quality")
-  explicitFilter    Boolean  @default(false) @map("explicit_filter")
-  autoplay          Boolean  @default(true)
-  crossfadeSeconds  Int      @default(0) @map("crossfade_seconds")
-  volume            Float    @default(0.8)
-  repeatMode        String   @default("off") @map("repeat_mode") // off, all, one
-  shuffle           Boolean  @default(false)
-  favoriteGenreIds  String[] @default([]) @map("favorite_genre_ids")
-  favoriteArtistIds String[] @default([]) @map("favorite_artist_ids")
-  lastTrackId       String?  @map("last_track_id")
-  lastPositionSec   Float    @default(0) @map("last_position_sec")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+model RecentlyPlayed {
+  id              String           @id @default(cuid())
+  userId          String           @map("user_id")
+  videoId         String           @map("video_id")
+  titleRef        String           @map("title_ref")
+  artistRef       String           @map("artist_ref")
+  channelId       String?          @map("channel_id")
+  channelTitle    String?          @map("channel_title")
+  thumbnailUrl    String?          @map("thumbnail_url")
+  durationSec     Int              @default(0) @map("duration_sec")
+  durationPlayed  Int              @default(0) @map("duration_played")
+  completed       Boolean          @default(false)
+  skipped         Boolean          @default(false)
+  skipPositionSec Int?             @map("skip_position_sec")
+  genre           String?
+  countryCode     String?          @map("country_code")
+  language        String?
+  category        String?
+  contentType     VideoContentType @default(OTHER) @map("content_type")
+  contextType     String?          @map("context_type") // smart_shuffle, search, discovery, popular, playlist, favorites
+  contextId       String?          @map("context_id")
+  playedAt        DateTime         @default(now()) @map("played_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@map("user_preferences")
+  @@index([userId, playedAt(sort: Desc)])
+  @@index([userId, videoId])
+  @@map("recently_played")
 }
 
-model Recommendation {
-  id        String                 @id @default(cuid())
-  userId    String                 @map("user_id")
-  trackId   String                 @map("track_id")
-  score     Float
-  reason    String
-  algorithm String                 @default("hybrid_v1")
-  feedback  RecommendationFeedback @default(NONE)
-  createdAt DateTime               @default(now()) @map("created_at")
-  updatedAt DateTime               @updatedAt @map("updated_at")
+model PlaybackInteraction {
+  id               String            @id @default(cuid())
+  userId           String?           @map("user_id")
+  videoId          String            @map("video_id")
+  eventType        PlaybackEventType @map("event_type")
+  positionMs       Int               @default(0) @map("position_ms")
+  durationMs       Int               @default(0) @map("duration_ms")
+  titleRef         String?           @map("title_ref")
+  artistRef        String?           @map("artist_ref")
+  channelId        String?           @map("channel_id")
+  genre            String?
+  countryCode      String?           @map("country_code")
+  language         String?
+  category         String?
+  smartShuffleMode String?           @map("smart_shuffle_mode")
+  sessionId        String?           @map("session_id")
+  metadata         Json?
+  createdAt        DateTime          @default(now()) @map("created_at")
 
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, trackId, algorithm])
-  @@index([userId, score(sort: Desc)])
-  @@map("recommendations")
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([videoId, eventType])
+  @@map("playback_interactions")
+}
+
+model UserTasteProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique @map("user_id")
+  topGenres          Json     @default("{}") @map("top_genres")
+  topArtists         Json     @default("{}") @map("top_artists")
+  topCountries       Json     @default("{}") @map("top_countries")
+  topLanguages       Json     @default("{}") @map("top_languages")
+  topCategories      Json     @default("{}") @map("top_categories")
+  skipPenaltyArtists Json     @default("{}") @map("skip_penalty_artists")
+  skipPenaltyVideos  Json     @default("{}") @map("skip_penalty_videos")
+  totalPlays         Int      @default(0) @map("total_plays")
+  totalSkips         Int      @default(0) @map("total_skips")
+  totalReplays       Int      @default(0) @map("total_replays")
+  lastComputedAt     DateTime @default(now()) @map("last_computed_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_taste_profiles")
+}
+
+model RecommendationFeedback {
+  id        String                       @id @default(cuid())
+  userId    String                       @map("user_id")
+  videoId   String                       @map("video_id")
+  mode      String                       @default("my_taste")
+  action    RecommendationFeedbackAction @default(SERVED)
+  score     Float                        @default(0)
+  reason    String?
+  createdAt DateTime                     @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, videoId])
+  @@map("recommendation_feedback")
 }
 
 model SearchHistory {
-  id        String   @id @default(cuid())
-  userId    String?  @map("user_id")
-  query     String
-  results   Int      @default(0)
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  userId     String?  @map("user_id")
+  query      String
+  regionCode String?  @map("region_code")
+  language   String?
+  category   String?
+  results    Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
 
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -653,97 +488,43 @@ model SearchHistory {
 }
 
 // ==========================================
-// 5. SOCIAL LISTENING ROOMS
+// 5. AUTHORIZED LYRICS (KYRGYZ, KAZAKH, RUSSIAN, ENGLISH & TRANSLATIONS)
 // ==========================================
 
-model ListeningRoom {
-  id                 String   @id @default(cuid())
-  name               String
-  code               String   @unique
-  description        String?
-  hostId             String   @map("host_id")
-  isPublic           Boolean  @default(true) @map("is_public")
-  isActive           Boolean  @default(true) @map("is_active")
-  allowGuestControls Boolean  @default(false) @map("allow_guest_controls")
-  maxParticipants    Int      @default(50) @map("max_participants")
-  currentTrackId     String?  @map("current_track_id")
-  isPlaying          Boolean  @default(false) @map("is_playing")
-  playbackPositionMs Int      @default(0) @map("playback_position_ms")
-  playbackUpdatedAt  DateTime @default(now()) @map("playback_updated_at")
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+model VideoLyrics {
+  id             String        @id @default(cuid())
+  videoId        String        @map("video_id")
+  titleHint      String?       @map("title_hint")
+  artistHint     String?       @map("artist_hint")
+  language       String        @default("en") // ky, kk, ru, en, etc.
+  label          String        @default("English")
+  format         LyricsFormat  @default(LRC)
+  content        String        @db.Text
+  linesJson      Json?         @map("lines_json")
+  isTranslation  Boolean       @default(false) @map("is_translation")
+  sourceProvider String        @map("source_provider")
+  attribution    String        @db.Text
+  licenseNote    String?       @map("license_note")
+  status         ContentStatus @default(PUBLISHED)
+  submittedById  String?       @map("submitted_by_id")
+  reviewedById   String?       @map("reviewed_by_id")
+  reviewedAt     DateTime?     @map("reviewed_at")
+  reviewNotes    String?       @db.Text @map("review_notes")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  host         User              @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
-  currentTrack Track?            @relation("RoomCurrentTrack", fields: [currentTrackId], references: [id], onDelete: SetNull)
-  participants RoomParticipant[]
-  queue        RoomQueueItem[]
+  submittedBy User? @relation("LyricsSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy  User? @relation("LyricsReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
-  @@index([isActive, isPublic])
-  @@index([hostId])
-  @@map("listening_rooms")
-}
-
-model RoomParticipant {
-  id       String              @id @default(cuid())
-  roomId   String              @map("room_id")
-  userId   String              @map("user_id")
-  role     RoomParticipantRole @default(LISTENER)
-  isOnline Boolean             @default(true) @map("is_online")
-  joinedAt DateTime            @default(now()) @map("joined_at")
-
-  room ListeningRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([roomId, userId])
-  @@index([roomId, isOnline])
-  @@map("room_participants")
-}
-
-model RoomQueueItem {
-  id        String   @id @default(cuid())
-  roomId    String   @map("room_id")
-  trackId   String   @map("track_id")
-  addedById String   @map("added_by_id")
-  position  Int
-  played    Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at")
-
-  room    ListeningRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  track   Track         @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  addedBy User          @relation(fields: [addedById], references: [id], onDelete: Cascade)
-
-  @@index([roomId, played, position])
-  @@map("room_queue")
+  @@unique([videoId, language, isTranslation])
+  @@index([videoId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("video_lyrics")
 }
 
 // ==========================================
-// 6. ARTIST STUDIO, STORAGE & INGESTION
+// 6. USER IMAGE ASSETS, MODERATION & AUDIT LOGS (NO AUDIO UPLOADS)
 // ==========================================
-
-model ArtistRelease {
-  id           String        @id @default(cuid())
-  artistId     String        @map("artist_id")
-  albumId      String?       @map("album_id")
-  title        String
-  description  String?       @db.Text
-  coverUrl     String?       @map("cover_url")
-  releaseType  AlbumType     @default(SINGLE) @map("release_type")
-  status       ContentStatus @default(PENDING_APPROVAL)
-  submittedAt  DateTime      @default(now()) @map("submitted_at")
-  reviewedById String?       @map("reviewed_by_id")
-  reviewedAt   DateTime?     @map("reviewed_at")
-  reviewNotes  String?       @db.Text @map("review_notes")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
-
-  artist     Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
-  album      Album? @relation(fields: [albumId], references: [id], onDelete: SetNull)
-  reviewedBy User?  @relation("ReleaseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-
-  @@index([artistId])
-  @@index([status, submittedAt(sort: Desc)])
-  @@map("artist_releases")
-}
 
 model StorageAsset {
   id           String          @id @default(cuid())
@@ -763,45 +544,6 @@ model StorageAsset {
   @@index([provider])
   @@map("storage_assets")
 }
-
-model MusicSource {
-  id                  String    @id @default(cuid())
-  name                String    @unique
-  providerKey         String    @unique @map("provider_key") // internet_archive, jamendo, musicbrainz, local_upload
-  apiBaseUrl          String    @map("api_base_url")
-  isEnabled           Boolean   @default(true) @map("is_enabled")
-  attributionTemplate String    @map("attribution_template")
-  licenseDefault      String    @map("license_default")
-  lastSyncAt          DateTime? @map("last_sync_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
-
-  ingestionJobs IngestionJob[]
-
-  @@map("music_sources")
-}
-
-model IngestionJob {
-  id             String          @id @default(cuid())
-  sourceId       String          @map("source_id")
-  status         IngestionStatus @default(PENDING)
-  tracksImported Int             @default(0) @map("tracks_imported")
-  tracksUpdated  Int             @default(0) @map("tracks_updated")
-  tracksFailed   Int             @default(0) @map("tracks_failed")
-  logSummary     String?         @db.Text @map("log_summary")
-  startedAt      DateTime        @default(now()) @map("started_at")
-  completedAt    DateTime?       @map("completed_at")
-
-  source MusicSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-
-  @@index([sourceId, startedAt(sort: Desc)])
-  @@index([status])
-  @@map("ingestion_jobs")
-}
-
-// ==========================================
-// 7. MODERATION, REPORTS & AUDIT LOGS
-// ==========================================
 
 model Report {
   id           String           @id @default(cuid())

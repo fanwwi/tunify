@@ -14,7 +14,17 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { VideoContentType } from '@prisma/client';
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { PlaylistsService } from './playlists.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../../common/guards/optional-jwt-auth.guard';
@@ -35,12 +45,22 @@ class UpdatePlaylistDto {
   @IsOptional() @IsString() coverUrl?: string;
 }
 
-class AddTrackDto {
-  @IsString() trackId: string;
+class AddItemDto {
+  @IsString() videoId: string;
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() artist?: string;
+  @IsOptional() @IsString() channelId?: string;
+  @IsOptional() @IsString() channelTitle?: string;
+  @IsOptional() @IsString() thumbnailUrl?: string;
+  @IsOptional() @IsNumber() durationSec?: number;
+  @IsOptional() @IsString() genre?: string;
+  @IsOptional() @IsString() countryCode?: string;
+  @IsOptional() @IsString() language?: string;
+  @IsOptional() @IsEnum(VideoContentType) contentType?: VideoContentType;
 }
 
-class ReorderTracksDto {
-  @IsArray() @IsString({ each: true }) trackIds: string[];
+class ReorderItemsDto {
+  @IsArray() @IsString({ each: true }) videoIds: string[];
 }
 
 @ApiTags('Playlists')
@@ -100,37 +120,37 @@ export class PlaylistsController {
     return this.playlistsService.delete(id, user);
   }
 
-  @Post(':id/tracks')
+  @Post(':id/items')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  addTrack(
+  addItem(
     @Param('id') id: string,
     @CurrentUser() user: AuthUser,
-    @Body() dto: AddTrackDto,
+    @Body() dto: AddItemDto,
   ) {
-    return this.playlistsService.addTrack(id, dto.trackId, user);
+    return this.playlistsService.addItem(id, dto, user);
   }
 
-  @Delete(':id/tracks/:trackId')
+  @Delete(':id/items/:videoId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  removeTrack(
+  removeItem(
     @Param('id') id: string,
-    @Param('trackId') trackId: string,
+    @Param('videoId') videoId: string,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.playlistsService.removeTrack(id, trackId, user);
+    return this.playlistsService.removeItem(id, videoId, user);
   }
 
   @Put(':id/reorder')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  reorderTracks(
+  reorderItems(
     @Param('id') id: string,
     @CurrentUser() user: AuthUser,
-    @Body() dto: ReorderTracksDto,
+    @Body() dto: ReorderItemsDto,
   ) {
-    return this.playlistsService.reorderTracks(id, dto.trackIds, user);
+    return this.playlistsService.reorderItems(id, dto.videoIds, user);
   }
 
   @Post(':id/follow')

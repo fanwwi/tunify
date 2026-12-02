@@ -6,66 +6,51 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import {
   Play,
+  ListMusic,
   Share2,
-  Heart,
-  Pencil,
   Trash2,
-  Upload,
-  Lock,
+  Heart,
   Globe,
+  Lock,
   Users,
-  Check,
-  X,
+  Search,
+  Plus,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { apiFetch, SOCKET_URL } from '@/lib/api';
-import { useAuthStore } from '@/store/auth-store';
+import { SongRow } from '@/components/music/SongRow';
 import { usePlayerStore } from '@/store/player-store';
-import { TrackRow } from '@/components/music/TrackRow';
+import { useAuthStore } from '@/store/auth-store';
 import { useToast } from '@/components/providers/ToastProvider';
-import { formatDuration, getFallbackGradient } from '@/lib/format';
-import type { PlaylistDetail } from '@/types';
+import { apiFetch } from '@/lib/api';
+import type { PlaylistDetail, YouTubeSong } from '@/types';
 
-export default function PlaylistPage() {
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000';
+
+export default function PlaylistDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { playSong } = usePlayerStore();
   const { user } = useAuthStore();
-  const { playTrack } = usePlayerStore();
   const { toast } = useToast();
 
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
-  const [isCollaborative, setIsCollaborative] = useState(false);
-  const [liveSyncConnected, setLiveSyncConnected] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<YouTubeSong[]>([]);
+  const [searching, setSearching] = useState(false);
 
   const { data: playlist, isLoading } = useQuery({
     queryKey: ['playlist', params.id],
     queryFn: () => apiFetch<PlaylistDetail>(`/playlists/${params.id}`),
+    enabled: Boolean(params.id),
   });
 
-  useEffect(() => {
-    if (playlist) {
-      setTitle(playlist.title);
-      setDescription(playlist.description || '');
-      setIsPublic(playlist.isPublic);
-      setIsCollaborative(playlist.isCollaborative);
-    }
-  }, [playlist?.id, playlist?.title, playlist?.description, playlist?.isPublic, playlist?.isCollaborative]);
-
-  // Real-time collaborative playlist Socket.IO sync
+  // Real-time collaborative playlist Socket.IO listener (preserved cleanly without Listening Rooms!)
   useEffect(() => {
     if (!playlist?.id) return;
-    const socket = io(`${SOCKET_URL}/playlists`, { transports: ['websocket', 'polling'] });
-    socket.on('connect', () => {
-      setLiveSyncConnected(true);
-      socket.emit('playlist:join', { playlistId: playlist.id });
-    });
-    const refresh = () => {
-      queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-    };
+    const socket = io(`${SOCKET_URL}/playlists`, { withCredentials: true });
+    socket.emit('playlist:join', { playlistId: playlist.id });
+
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
     socket.on('playlist:updated', refresh);
     socket.on('playlist:track_added', refresh);
     socket.on('playlist:track_removed', refresh);
@@ -74,310 +59,223 @@ export default function PlaylistPage() {
     return () => {
       socket.emit('playlist:leave', { playlistId: playlist.id });
       socket.disconnect();
-      setLiveSyncConnected(false);
     };
   }, [playlist?.id, params.id, queryClient]);
 
-  const tracks = playlist?.tracks.map((pt) => pt.track) ?? [];
-  const totalSec = tracks.reduce((s, t) => s + (t.duration || 0), 0);
-
-  const handleSaveMeta = async (e: React.FormEvent) => {
+  const handleSearchToAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!playlist) return;
+    if (searchQuery.trim().length < 2) return;
+    setSearching(true);
     try {
-      await apiFetch(`/playlists/${playlist.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ title, description, isPublic, isCollaborative }),
-      });
-      setEditing(false);
-      queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-      queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
-      toast('Playlist updated', 'success');
-    } catch (err) {
-      toast((err as Error).message, 'error');
+      const res = await apiFetch<{ songs: YouTubeSong[] }>(
+        `/search?q=${encodeURIComponent(searchQuery.trim())}&limit=8`,
+      );
+      setSearchResults(res.songs || []);
+    } catch {
+      toast('Search failed', 'error');
+    } finally {
+      setSearching(false);
     }
   };
 
-  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !playlist) return;
-    const fd = new FormData();
-    fd.append('file', file);
+  const handleAddSong = async (song: YouTubeSong) => {
+    if (!playlist) return;
     try {
-      await apiFetch(`/playlists/${playlist.id}/cover`, {
+      await apiFetch(`/playlists/${playlist.id}/items`, {
         method: 'POST',
-        body: fd,
+        body: JSON.stringify({
+          videoId: song.videoId,
+          title: song.title,
+          artist: song.artist,
+          channelId: song.channelId,
+          channelTitle: song.channelTitle,
+          thumbnailUrl: song.thumbnailUrl,
+          durationSec: song.durationSec,
+          genre: song.genre || undefined,
+          countryCode: song.countryCode || undefined,
+          language: song.language || undefined,
+          contentType: song.contentType,
+        }),
       });
       queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-      toast('Playlist cover updated', 'success');
+      toast('Added to playlist', 'success');
     } catch (err) {
-      toast((err as Error).message || 'Upload failed', 'error');
+      toast((err as Error).message || 'Could not add song', 'info');
     }
   };
 
-  const handleRemoveTrack = async (trackId: string) => {
+  const handleRemoveSong = async (videoId: string) => {
     if (!playlist) return;
-    try {
-      await apiFetch(`/playlists/${playlist.id}/tracks/${trackId}`, { method: 'DELETE' });
-      queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-      toast('Track removed', 'info');
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
+    await apiFetch(`/playlists/${playlist.id}/items/${videoId}`, { method: 'DELETE' }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
+    toast('Removed song from playlist', 'info');
   };
 
-  const handleMoveTrack = async (idx: number, direction: -1 | 1) => {
+  const handleDeletePlaylist = async () => {
     if (!playlist) return;
-    const target = idx + direction;
-    if (target < 0 || target >= tracks.length) return;
-    const ids = tracks.map((t) => t.id);
-    const [moved] = ids.splice(idx, 1);
-    ids.splice(target, 0, moved);
-    try {
-      await apiFetch(`/playlists/${playlist.id}/reorder`, {
-        method: 'PUT',
-        body: JSON.stringify({ trackIds: ids }),
-      });
-      queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
+    await apiFetch(`/playlists/${playlist.id}`, { method: 'DELETE' });
+    queryClient.invalidateQueries({ queryKey: ['library'] });
+    queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
+    toast('Playlist deleted', 'info');
+    router.push('/library');
   };
 
-  const handleFollow = async () => {
-    if (!user || !playlist) {
-      toast('Sign in to follow playlists', 'info');
-      return;
-    }
-    try {
-      const res = await apiFetch<{ following: boolean }>(`/playlists/${playlist.id}/follow`, {
-        method: 'POST',
-      });
-      queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
-      toast(res.following ? 'Playlist saved to library' : 'Unfollowed playlist', 'success');
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
+  const handleToggleFollow = async () => {
+    if (!playlist || !user) return;
+    const res = await apiFetch<{ following: boolean }>(`/playlists/${playlist.id}/follow`, {
+      method: 'POST',
+    });
+    queryClient.invalidateQueries({ queryKey: ['playlist', params.id] });
+    toast(res.following ? 'Following playlist' : 'Unfollowed playlist', 'success');
   };
 
-  const handleShare = async () => {
-    if (!playlist) return;
-    const url = `${window.location.origin}/playlists/${playlist.shareCode}`;
-    await navigator.clipboard.writeText(url).catch(() => {});
-    toast('Public playlist URL copied to clipboard', 'success');
-  };
-
-  const handleDelete = async () => {
-    if (!playlist || !confirm(`Delete "${playlist.title}" permanently?`)) return;
-    try {
-      await apiFetch(`/playlists/${playlist.id}`, { method: 'DELETE' });
-      queryClient.invalidateQueries({ queryKey: ['sidebar-library'] });
-      toast('Playlist deleted', 'info');
-      router.push('/library');
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
-  };
+  const songs = playlist?.items?.map((i) => i.song) || [];
 
   return (
     <AppShell>
       {isLoading ? (
-        <div className="py-20 text-center text-sm text-[#A196B5]">Loading playlist...</div>
+        <p className="text-xs text-[#A196B5] py-12 text-center">Loading playlist...</p>
       ) : !playlist ? (
-        <div className="py-20 text-center text-sm text-[#A196B5]">
-          Playlist not found or private.
-        </div>
+        <p className="text-xs text-[#A196B5] py-12 text-center">Playlist not found.</p>
       ) : (
-        <div className="space-y-8">
-          <section className="rounded-3xl bg-gradient-to-br from-[#A855F7]/15 via-[#171020] to-[#090710] border border-white/[0.08] p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-7">
-            <div className="relative group w-48 h-48 md:w-56 md:h-56 rounded-2xl overflow-hidden shrink-0 shadow-2xl border border-white/10">
-              {playlist.coverUrl ? (
-                <img src={playlist.coverUrl} alt={playlist.title} className="w-full h-full object-cover" />
-              ) : (
-                <div
-                  className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(playlist.id)} flex items-center justify-center p-5 text-center font-bold text-xl`}
-                >
-                  {playlist.title}
-                </div>
-              )}
-              {playlist.isOwner && (
-                <label className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center cursor-pointer text-xs font-medium text-white gap-1.5">
-                  <Upload className="w-5 h-5 text-[#A855F7]" />
-                  Change Cover
-                  <input type="file" accept="image/*" className="hidden" onChange={handleCoverUpload} />
-                </label>
-              )}
-            </div>
-
-            <div className="flex-1 text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-semibold uppercase tracking-widest text-[#A855F7]">
-                <span>{playlist.isEditorial ? 'Editorial Playlist' : 'Playlist'}</span>
-                {playlist.isPublic ? (
-                  <span className="inline-flex items-center gap-1 text-[#A196B5] normal-case tracking-normal">
-                    <Globe className="w-3 h-3" /> Public
-                  </span>
+        <div className="space-y-6">
+          <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#090710] border border-white/[0.08] p-6 sm:p-8 flex flex-col sm:flex-row gap-6 items-start sm:items-end justify-between">
+            <div className="flex items-center gap-5">
+              <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl bg-[#7C3AED]/20 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
+                {playlist.coverUrl ? (
+                  <img src={playlist.coverUrl} alt={playlist.title} className="w-full h-full object-cover" />
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[#A196B5] normal-case tracking-normal">
-                    <Lock className="w-3 h-3" /> Private
-                  </span>
-                )}
-                {playlist.isCollaborative && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 normal-case tracking-normal">
-                    <Users className="w-3 h-3" /> Collaborative {liveSyncConnected && '• Live'}
-                  </span>
+                  <ListMusic className="w-10 h-10 text-[#A855F7]" />
                 )}
               </div>
-
-              {editing ? (
-                <form onSubmit={handleSaveMeta} className="mt-3 space-y-3 max-w-lg">
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#090710] border border-white/15 text-sm text-white"
-                  />
-                  <textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    rows={2}
-                    placeholder="Description..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#090710] border border-white/15 text-xs text-white"
-                  />
-                  <div className="flex flex-wrap gap-4 text-xs text-[#A196B5]">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isPublic}
-                        onChange={(e) => setIsPublic(e.target.checked)}
-                      />
-                      Public playlist
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isCollaborative}
-                        onChange={(e) => setIsCollaborative(e.target.checked)}
-                      />
-                      Collaborative (real-time edits)
-                    </label>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="px-4 py-1.5 rounded-lg bg-[#7C3AED] text-[#F7F4FF] text-xs font-semibold flex items-center gap-1"
-                    >
-                      <Check className="w-3.5 h-3.5" /> Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(false)}
-                      className="px-4 py-1.5 rounded-lg bg-white/10 text-xs flex items-center gap-1"
-                    >
-                      <X className="w-3.5 h-3.5" /> Cancel
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <>
-                  <h1 className="text-3xl md:text-5xl font-bold text-[#F7F4FF] mt-1">
-                    {playlist.title}
-                  </h1>
-                  {playlist.description && (
-                    <p className="text-sm text-[#A196B5] mt-2 max-w-2xl">{playlist.description}</p>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[11px] text-[#D8B4FE]">
+                  {playlist.isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                  <span>{playlist.isPublic ? 'Public Playlist' : 'Private Playlist'}</span>
+                  {playlist.isCollaborative && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#7C3AED]/25">
+                      <Users className="w-3 h-3" /> Collaborative
+                    </span>
                   )}
-                  <p className="text-xs text-[#A196B5] mt-3">
-                    Curated by{' '}
-                    <span className="text-[#F7F4FF] font-medium">
-                      {playlist.owner?.profile?.displayName || 'TUNIFY'}
-                    </span>{' '}
-                    • {tracks.length} tracks • {formatDuration(totalSec)} •{' '}
-                    {playlist._count?.followers ?? 0} followers
-                  </p>
-                </>
-              )}
-
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 mt-5">
-                {tracks[0] && (
-                  <button
-                    onClick={() =>
-                      playTrack(tracks[0], tracks, { type: 'playlist', id: playlist.id })
-                    }
-                    className="px-6 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-sm font-semibold transition flex items-center gap-2"
-                  >
-                    <Play className="w-4 h-4 fill-current" /> Play Playlist
-                  </button>
-                )}
-
-                {!playlist.isOwner && playlist.isPublic && (
-                  <button
-                    onClick={handleFollow}
-                    className={`px-4 py-2.5 rounded-full text-xs font-semibold border transition flex items-center gap-1.5 ${
-                      playlist.isFollowing
-                        ? 'bg-[#7C3AED]/20 border-[#A855F7]/40 text-[#A855F7]'
-                        : 'bg-[#1E162A] border-white/10 text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${playlist.isFollowing ? 'fill-current' : ''}`} />
-                    {playlist.isFollowing ? 'Following' : 'Follow'}
-                  </button>
-                )}
-
-                <button
-                  onClick={handleShare}
-                  className="px-4 py-2.5 rounded-full bg-[#1E162A] hover:bg-white/10 border border-white/10 text-xs font-medium text-[#F7F4FF] flex items-center gap-1.5 transition"
-                >
-                  <Share2 className="w-3.5 h-3.5" /> Share
-                </button>
-
-                {playlist.isOwner && !editing && (
-                  <>
-                    <button
-                      onClick={() => setEditing(true)}
-                      className="px-4 py-2.5 rounded-full bg-[#1E162A] hover:bg-white/10 border border-white/10 text-xs font-medium text-[#F7F4FF] flex items-center gap-1.5 transition"
-                    >
-                      <Pencil className="w-3.5 h-3.5" /> Edit
-                    </button>
-                    <button
-                      onClick={handleDelete}
-                      className="px-4 py-2.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-medium text-rose-300 flex items-center gap-1.5 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Delete
-                    </button>
-                  </>
-                )}
+                </div>
+                <h1 className="text-2xl sm:text-4xl font-black text-[#F7F4FF]">{playlist.title}</h1>
+                <p className="text-xs text-[#A196B5]">
+                  By {playlist.owner?.profile?.displayName || 'TUNIFY Listener'} • {songs.length} songs
+                </p>
               </div>
             </div>
-          </section>
 
-          <section className="rounded-2xl bg-[#171020] border border-white/[0.06] p-2">
-            {tracks.length === 0 ? (
-              <div className="py-14 text-center text-sm text-[#A196B5]">
-                This playlist is empty. Click the <strong>+</strong> button on any track in TUNIFY
-                to add songs here.
+            <div className="flex flex-wrap items-center gap-2">
+              {songs.length > 0 && (
+                <button
+                  onClick={() => playSong(songs[0], songs, { type: 'playlist', id: playlist.id })}
+                  className="px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white text-xs font-bold inline-flex items-center gap-2 transition"
+                >
+                  <Play className="w-4 h-4 fill-current" /> Play Playlist
+                </button>
+              )}
+              {!playlist.isOwner && user && (
+                <button
+                  onClick={handleToggleFollow}
+                  className="px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/10 text-xs font-semibold text-[#D8B4FE] inline-flex items-center gap-1.5"
+                >
+                  <Heart className={`w-3.5 h-3.5 ${playlist.isFollowing ? 'fill-current text-[#A855F7]' : ''}`} />
+                  {playlist.isFollowing ? 'Following' : 'Follow'}
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  toast('Playlist link copied', 'success');
+                }}
+                className="p-2.5 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#A196B5] hover:text-white"
+                title="Share playlist"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+              {playlist.isOwner && (
+                <button
+                  onClick={handleDeletePlaylist}
+                  className="p-2.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300"
+                  title="Delete playlist"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Playlist Songs */}
+          <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4">
+            {songs.length > 0 ? (
+              <div className="space-y-1">
+                {songs.map((song, idx) => (
+                  <SongRow
+                    key={song.videoId}
+                    song={song}
+                    index={idx}
+                    queue={songs}
+                    contextType="playlist"
+                    onRemove={playlist.canEditTracks ? () => handleRemoveSong(song.videoId) : undefined}
+                  />
+                ))}
               </div>
             ) : (
-              tracks.map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  queue={tracks}
-                  context={{ type: 'playlist', id: playlist.id }}
-                  onRemove={playlist.canEditTracks ? () => handleRemoveTrack(track.id) : undefined}
-                  onMoveUp={
-                    playlist.canEditTracks && idx > 0
-                      ? () => handleMoveTrack(idx, -1)
-                      : undefined
-                  }
-                  onMoveDown={
-                    playlist.canEditTracks && idx < tracks.length - 1
-                      ? () => handleMoveTrack(idx, 1)
-                      : undefined
-                  }
-                />
-              ))
+              <p className="text-xs text-[#A196B5] py-10 text-center">
+                This playlist has no songs yet. Search YouTube below or add songs from anywhere in TUNIFY!
+              </p>
             )}
-          </section>
+          </div>
+
+          {/* Quick YouTube Search to Add Songs */}
+          {playlist.canEditTracks && (
+            <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-5 space-y-4">
+              <h2 className="text-sm font-bold text-[#F7F4FF]">Add Songs via YouTube Search</h2>
+              <form onSubmit={handleSearchToAdd} className="flex gap-2">
+                <div className="flex-1 flex items-center gap-2 px-4 py-2 rounded-xl bg-[#090710] border border-white/10">
+                  <Search className="w-4 h-4 text-[#A855F7]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search a song or artist to add..."
+                    className="flex-1 bg-transparent text-xs text-[#F7F4FF] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={searching}
+                  className="px-5 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-bold text-white"
+                >
+                  {searching ? 'Searching...' : 'Search'}
+                </button>
+              </form>
+              {searchResults.length > 0 && (
+                <div className="space-y-1.5">
+                  {searchResults.map((s) => (
+                    <div
+                      key={s.videoId}
+                      className="flex items-center justify-between gap-3 p-2 rounded-xl bg-white/[0.03]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img src={s.thumbnailUrl} alt={s.title} className="w-12 h-8 rounded object-cover" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#F7F4FF] truncate">{s.title}</p>
+                          <p className="text-[11px] text-[#A196B5] truncate">{s.artist}</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleAddSong(s)}
+                        className="px-3 py-1.5 rounded-full bg-[#7C3AED]/25 hover:bg-[#7C3AED] text-xs font-semibold text-[#D8B4FE] hover:text-white inline-flex items-center gap-1 shrink-0 transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </AppShell>

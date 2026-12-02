@@ -1,83 +1,126 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { PlaybackEventType, Prisma } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { PlaybackEventType, Prisma, VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { TRACK_INCLUDE } from '../library/library.service';
+import { TasteService } from '../taste/taste.service';
 
 @Injectable()
 export class PlaybackService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly taste: TasteService,
+  ) {}
 
   async recordEvent(
     userId: string | undefined,
     dto: {
-      trackId: string;
+      videoId: string;
       eventType: PlaybackEventType;
       positionMs?: number;
+      durationMs?: number;
       durationPlayed?: number;
+      title?: string;
+      artist?: string;
+      channelId?: string;
+      channelTitle?: string;
+      thumbnailUrl?: string;
+      durationSec?: number;
+      genre?: string;
+      countryCode?: string;
+      language?: string;
+      category?: string;
+      contentType?: VideoContentType;
       contextType?: string;
       contextId?: string;
+      smartShuffleMode?: string;
       sessionId?: string;
       metadata?: Record<string, unknown>;
     },
   ) {
-    const track = await this.prisma.track.findUnique({ where: { id: dto.trackId } });
-    if (!track) throw new NotFoundException('Track not found');
-
-    await this.prisma.playbackEvent.create({
+    await this.prisma.playbackInteraction.create({
       data: {
         userId: userId ?? null,
-        trackId: dto.trackId,
+        videoId: dto.videoId,
         eventType: dto.eventType,
         positionMs: dto.positionMs ?? 0,
+        durationMs: dto.durationMs ?? (dto.durationSec ? dto.durationSec * 1000 : 0),
+        titleRef: dto.title ?? null,
+        artistRef: dto.artist ?? null,
+        channelId: dto.channelId ?? null,
+        genre: dto.genre ?? null,
+        countryCode: dto.countryCode ?? null,
+        language: dto.language ?? null,
+        category: dto.category ?? null,
+        smartShuffleMode: dto.smartShuffleMode ?? null,
         sessionId: dto.sessionId ?? null,
         metadata: (dto.metadata as Prisma.InputJsonValue) ?? undefined,
       },
     });
 
-    // Increment playCount on PLAY or COMPLETE
-    if (dto.eventType === PlaybackEventType.PLAY) {
-      await this.prisma.track.update({
-        where: { id: dto.trackId },
-        data: { playCount: { increment: 1 } },
-      });
-
-      if (userId) {
-        await this.prisma.listeningHistory.create({
+    if (userId) {
+      if (dto.eventType === PlaybackEventType.PLAY || dto.eventType === PlaybackEventType.REPLAY) {
+        await this.prisma.recentlyPlayed.create({
           data: {
             userId,
-            trackId: dto.trackId,
-            durationPlayed: dto.durationPlayed ?? Math.min(30, track.duration),
+            videoId: dto.videoId,
+            titleRef: dto.title || 'YouTube Track',
+            artistRef: dto.artist || 'Unknown Artist',
+            channelId: dto.channelId ?? null,
+            channelTitle: dto.channelTitle ?? null,
+            thumbnailUrl:
+              dto.thumbnailUrl || `https://i.ytimg.com/vi/${dto.videoId}/hqdefault.jpg`,
+            durationSec: dto.durationSec ?? 0,
+            durationPlayed: dto.durationPlayed ?? 0,
             completed: false,
+            skipped: false,
+            genre: dto.genre ?? null,
+            countryCode: dto.countryCode ?? null,
+            language: dto.language ?? null,
+            category: dto.category ?? null,
+            contentType: dto.contentType ?? VideoContentType.OTHER,
             contextType: dto.contextType ?? 'player',
             contextId: dto.contextId ?? null,
           },
         });
+      } else if (dto.eventType === PlaybackEventType.COMPLETE) {
+        const latest = await this.prisma.recentlyPlayed.findFirst({
+          where: { userId, videoId: dto.videoId },
+          orderBy: { playedAt: 'desc' },
+        });
+        if (latest && Date.now() - latest.playedAt.getTime() < 25 * 60 * 1000) {
+          await this.prisma.recentlyPlayed.update({
+            where: { id: latest.id },
+            data: {
+              durationPlayed: dto.durationPlayed ?? latest.durationSec,
+              completed: true,
+              skipped: false,
+            },
+          });
+        }
+      } else if (dto.eventType === PlaybackEventType.SKIP) {
+        const latest = await this.prisma.recentlyPlayed.findFirst({
+          where: { userId, videoId: dto.videoId },
+          orderBy: { playedAt: 'desc' },
+        });
+        const skipSec = Math.round((dto.positionMs ?? 0) / 1000);
+        if (latest && Date.now() - latest.playedAt.getTime() < 25 * 60 * 1000) {
+          await this.prisma.recentlyPlayed.update({
+            where: { id: latest.id },
+            data: {
+              skipped: true,
+              skipPositionSec: skipSec,
+              durationPlayed: skipSec,
+            },
+          });
+        }
       }
-    } else if (dto.eventType === PlaybackEventType.COMPLETE && userId) {
-      const latest = await this.prisma.listeningHistory.findFirst({
-        where: { userId, trackId: dto.trackId },
-        orderBy: { playedAt: 'desc' },
-      });
 
-      if (latest && Date.now() - latest.playedAt.getTime() < 20 * 60 * 1000) {
-        await this.prisma.listeningHistory.update({
-          where: { id: latest.id },
-          data: {
-            durationPlayed: dto.durationPlayed ?? track.duration,
-            completed: true,
-          },
-        });
-      } else {
-        await this.prisma.listeningHistory.create({
-          data: {
-            userId,
-            trackId: dto.trackId,
-            durationPlayed: dto.durationPlayed ?? track.duration,
-            completed: true,
-            contextType: dto.contextType ?? 'player',
-            contextId: dto.contextId ?? null,
-          },
-        });
+      // Async taste recompute on meaningful signals
+      if (
+        dto.eventType === PlaybackEventType.COMPLETE ||
+        dto.eventType === PlaybackEventType.SKIP ||
+        dto.eventType === PlaybackEventType.REPLAY
+      ) {
+        this.taste.recomputeTasteProfile(userId).catch(() => {});
       }
     }
 
@@ -87,72 +130,98 @@ export class PlaybackService {
   async savePlaybackState(
     userId: string,
     state: {
-      lastTrackId?: string | null;
+      lastVideoId?: string | null;
       lastPositionSec?: number;
       volume?: number;
       repeatMode?: string;
       shuffle?: boolean;
+      smartShuffleMode?: string;
     },
   ) {
     return this.prisma.userPreference.upsert({
       where: { userId },
       update: {
-        lastTrackId: state.lastTrackId ?? undefined,
+        lastVideoId: state.lastVideoId ?? undefined,
         lastPositionSec: state.lastPositionSec ?? undefined,
         volume: state.volume ?? undefined,
         repeatMode: state.repeatMode ?? undefined,
         shuffle: state.shuffle ?? undefined,
+        smartShuffleMode: state.smartShuffleMode ?? undefined,
       },
       create: {
         userId,
-        lastTrackId: state.lastTrackId ?? null,
+        lastVideoId: state.lastVideoId ?? null,
         lastPositionSec: state.lastPositionSec ?? 0,
         volume: state.volume ?? 0.8,
         repeatMode: state.repeatMode ?? 'off',
         shuffle: state.shuffle ?? false,
+        smartShuffleMode: state.smartShuffleMode ?? 'my_taste',
       },
     });
   }
 
   async getRecentlyPlayed(userId: string, limit = 30) {
-    const history = await this.prisma.listeningHistory.findMany({
+    const history = await this.prisma.recentlyPlayed.findMany({
       where: { userId },
       orderBy: { playedAt: 'desc' },
       take: limit * 2,
-      include: { track: { include: TRACK_INCLUDE } },
     });
 
-    // Return both chronological history and deduplicated recent tracks
+    const toSong = (h: (typeof history)[number]) => ({
+      videoId: h.videoId,
+      title: h.titleRef,
+      rawTitle: h.titleRef,
+      artist: h.artistRef,
+      channelId: h.channelId || '',
+      channelTitle: h.channelTitle || h.artistRef,
+      thumbnailUrl: h.thumbnailUrl || `https://i.ytimg.com/vi/${h.videoId}/hqdefault.jpg`,
+      durationSec: h.durationSec,
+      publishedAt: h.playedAt.toISOString(),
+      contentType: h.contentType,
+      contentTypeLabel: h.contentType.replace(/_/g, ' '),
+      verifiedOfficial:
+        h.contentType === VideoContentType.OFFICIAL_MUSIC_VIDEO ||
+        h.contentType === VideoContentType.OFFICIAL_AUDIO,
+      availability: 'AVAILABLE' as const,
+      embeddable: true,
+      youtubeUrl: `https://www.youtube.com/watch?v=${h.videoId}`,
+      genre: h.genre,
+      countryCode: h.countryCode,
+      language: h.language,
+      category: h.category,
+      metadataFetchedAt: h.playedAt.toISOString(),
+      playedAt: h.playedAt.toISOString(),
+      durationPlayed: h.durationPlayed,
+      completed: h.completed,
+      skipped: h.skipped,
+    });
+
     const seen = new Set<string>();
-    const uniqueTracks = [];
+    const uniqueSongs: ReturnType<typeof toSong>[] = [];
     for (const h of history) {
-      if (!seen.has(h.trackId)) {
-        seen.add(h.trackId);
-        uniqueTracks.push({
-          ...h.track,
-          playedAt: h.playedAt,
-          durationPlayed: h.durationPlayed,
-          completed: h.completed,
-        });
+      if (!seen.has(h.videoId)) {
+        seen.add(h.videoId);
+        uniqueSongs.push(toSong(h));
       }
-      if (uniqueTracks.length >= limit) break;
+      if (uniqueSongs.length >= limit) break;
     }
 
     return {
-      uniqueTracks,
+      uniqueSongs,
       history: history.slice(0, limit).map((h) => ({
         id: h.id,
         playedAt: h.playedAt,
         durationPlayed: h.durationPlayed,
         completed: h.completed,
+        skipped: h.skipped,
         contextType: h.contextType,
-        track: h.track,
+        song: toSong(h),
       })),
     };
   }
 
   async clearHistory(userId: string) {
-    await this.prisma.listeningHistory.deleteMany({ where: { userId } });
+    await this.prisma.recentlyPlayed.deleteMany({ where: { userId } });
     return { cleared: true };
   }
 }

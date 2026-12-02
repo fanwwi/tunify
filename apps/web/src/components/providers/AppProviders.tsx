@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from './ToastProvider';
-import { AudioEngine } from '@/components/player/AudioEngine';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
 import { useAuthStore } from '@/store/auth-store';
 import { apiFetch } from '@/lib/api';
@@ -13,9 +12,9 @@ function AuthHydrator() {
   const { setAuthUser, setLikedTrackIds, clearAuth } = useAuthStore();
 
   useEffect(() => {
-    // Clean up legacy localStorage auth tokens from earlier versions if present
     try {
       localStorage.removeItem('sonora-auth-v1');
+      localStorage.removeItem('sonora-player-v1');
     } catch {
       // ignore
     }
@@ -62,7 +61,6 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <ToastProvider>
         <PwaRegistrar />
         <AuthHydrator />
-        <AudioEngine />
         {children}
       </ToastProvider>
     </QueryClientProvider>

@@ -20,7 +20,42 @@ import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
 import { useToast } from '@/components/providers/ToastProvider';
 import { formatRelativeDate } from '@/lib/format';
-import type { Genre, User, UserPreference } from '@/types';
+import type { User, UserPreference } from '@/types';
+
+const GENRE_OPTIONS = [
+  'Pop',
+  'Hip-Hop',
+  'Rap',
+  'R&B',
+  'Indie',
+  'Alternative',
+  'Rock',
+  'Electronic',
+  'Jazz',
+  'Classical',
+  'Soul',
+  'Lo-fi',
+  'K-pop',
+  'J-pop',
+  'Kyrgyz Pop',
+  'Kyrgyz Rap',
+  'Kyrgyz Folk',
+  'Kazakh Pop',
+  'Kazakh Indie',
+  'Uzbek Music',
+  'Turkish Music',
+];
+
+const LANG_OPTIONS = [
+  { code: 'ky', label: 'Kyrgyz' },
+  { code: 'kk', label: 'Kazakh' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'en', label: 'English' },
+  { code: 'uz', label: 'Uzbek' },
+  { code: 'tr', label: 'Turkish' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'ja', label: 'Japanese' },
+];
 
 interface SessionItem {
   id: string;
@@ -40,25 +75,19 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
-  const [country, setCountry] = useState('');
+  const [country, setCountry] = useState('KG');
 
-  const [audioQuality, setAudioQuality] = useState('high');
+  const [countryCode, setCountryCode] = useState('KG');
+  const [preferredLanguages, setPreferredLanguages] = useState<string[]>(['ky', 'ru', 'en']);
   const [explicitFilter, setExplicitFilter] = useState(false);
   const [autoplay, setAutoplay] = useState(true);
-  const [crossfadeSeconds, setCrossfadeSeconds] = useState(0);
-  const [favoriteGenreIds, setFavoriteGenreIds] = useState<string[]>([]);
+  const [favoriteGenres, setFavoriteGenres] = useState<string[]>([]);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-
   const [verifyToken, setVerifyToken] = useState('');
   const [devVerifyToken, setDevVerifyToken] = useState<string | null>(null);
   const [deletePassword, setDeletePassword] = useState('');
-
-  const { data: genres } = useQuery({
-    queryKey: ['genres-list'],
-    queryFn: () => apiFetch<Genre[]>('/catalog/genres'),
-  });
 
   const { data: prefs } = useQuery({
     queryKey: ['user-preferences', user?.id],
@@ -83,11 +112,11 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (prefs) {
-      setAudioQuality(prefs.audioQuality);
+      setCountryCode(prefs.countryCode || 'KG');
+      setPreferredLanguages(prefs.preferredLanguages || ['en', 'ru', 'ky']);
       setExplicitFilter(prefs.explicitFilter);
       setAutoplay(prefs.autoplay);
-      setCrossfadeSeconds(prefs.crossfadeSeconds);
-      setFavoriteGenreIds(prefs.favoriteGenreIds || []);
+      setFavoriteGenres(prefs.favoriteGenres || []);
     }
   }, [prefs]);
 
@@ -127,16 +156,16 @@ export default function SettingsPage() {
       await apiFetch('/users/me/preferences', {
         method: 'PATCH',
         body: JSON.stringify({
-          audioQuality,
+          countryCode,
+          preferredLanguages,
           explicitFilter,
           autoplay,
-          crossfadeSeconds,
-          favoriteGenreIds,
+          favoriteGenres,
         }),
       });
       queryClient.invalidateQueries({ queryKey: ['user-preferences'] });
-      queryClient.invalidateQueries({ queryKey: ['home-feed'] });
-      toast('Preferences saved across devices!', 'success');
+      queryClient.invalidateQueries({ queryKey: ['taste-profile'] });
+      toast('Discovery & Smart Shuffle preferences saved!', 'success');
     } catch (err) {
       toast((err as Error).message, 'error');
     }
@@ -192,7 +221,7 @@ export default function SettingsPage() {
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!confirm('Permanently delete your TUNIFY account, playlists, and listening history?')) {
+    if (!confirm('Permanently delete your TUNIFY account, playlists, and personal data?')) {
       return;
     }
     try {
@@ -209,10 +238,8 @@ export default function SettingsPage() {
     }
   };
 
-  const toggleGenre = (id: string) => {
-    setFavoriteGenreIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+  const toggleItem = (list: string[], val: string, setter: (v: string[]) => void) => {
+    setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
   };
 
   return (
@@ -220,7 +247,7 @@ export default function SettingsPage() {
       <RequireAuth>
         {user && (
           <div className="max-w-3xl space-y-6">
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF]">Account & Settings</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#F7F4FF]">Account &amp; Settings</h1>
 
             {/* Email Verification */}
             <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 space-y-3">
@@ -273,10 +300,9 @@ export default function SettingsPage() {
               onSubmit={handleSaveProfile}
               className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 sm:p-6 space-y-4"
             >
-              <h2 className="text-lg font-semibold text-[#F7F4FF]">Profile & Identity</h2>
-
+              <h2 className="text-lg font-semibold text-[#F7F4FF]">Profile &amp; Identity</h2>
               <div className="flex items-center gap-4">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-gradient-to-br from-[#A855F7] to-[#6D28D9] flex items-center justify-center text-2xl font-bold text-[#090710] shrink-0">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-2xl font-bold text-white shrink-0">
                   {user.profile?.avatarUrl ? (
                     <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -323,7 +349,7 @@ export default function SettingsPage() {
                 <input
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
-                  placeholder="US, UK, CA..."
+                  placeholder="KG, KZ, US..."
                   className="w-full sm:w-48 px-3.5 py-2.5 rounded-xl bg-[#090710] border border-white/10 text-sm text-white"
                 />
               </div>
@@ -336,79 +362,95 @@ export default function SettingsPage() {
               </button>
             </form>
 
-            {/* Playback & Taste Preferences */}
+            {/* Discovery & Taste Preferences */}
             <form
               onSubmit={handleSavePrefs}
               className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 sm:p-6 space-y-5"
             >
               <h2 className="text-lg font-semibold text-[#F7F4FF] flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[#A855F7]" /> Playback & Recommendation Preferences
+                <Sliders className="w-4 h-4 text-[#A855F7]" /> Discovery &amp; Smart Shuffle Preferences
               </h2>
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs text-[#A196B5] mb-1">Streaming Audio Quality</label>
+                  <label className="block text-xs text-[#A196B5] mb-1">Primary Region</label>
                   <select
-                    value={audioQuality}
-                    onChange={(e) => setAudioQuality(e.target.value)}
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#090710] border border-white/10 text-sm text-white"
                   >
-                    <option value="standard">Standard (128 kbps)</option>
-                    <option value="high">High (320 kbps / VBR)</option>
-                    <option value="lossless">Lossless (Original where available)</option>
+                    <option value="KG">Kyrgyzstan (KG)</option>
+                    <option value="KZ">Kazakhstan (KZ)</option>
+                    <option value="UZ">Uzbekistan (UZ)</option>
+                    <option value="RU">Russia (RU)</option>
+                    <option value="US">United States (US)</option>
+                    <option value="GB">United Kingdom (GB)</option>
+                    <option value="KR">South Korea (KR)</option>
+                    <option value="JP">Japan (JP)</option>
+                    <option value="TR">Turkey (TR)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs text-[#A196B5] mb-1">
-                    Crossfade ({crossfadeSeconds}s)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={12}
-                    value={crossfadeSeconds}
-                    onChange={(e) => setCrossfadeSeconds(parseInt(e.target.value, 10))}
-                    className="sonora-range w-full mt-3"
-                  />
-                </div>
-              </div>
 
-              <div className="flex flex-wrap gap-5 text-xs text-[#F7F4FF]">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoplay}
-                    onChange={(e) => setAutoplay(e.target.checked)}
-                  />
-                  Autoplay similar tracks
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={explicitFilter}
-                    onChange={(e) => setExplicitFilter(e.target.checked)}
-                  />
-                  Filter explicit content
-                </label>
+                <div className="flex flex-col justify-end gap-2 text-xs text-[#F7F4FF]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoplay}
+                      onChange={(e) => setAutoplay(e.target.checked)}
+                    />
+                    Auto-continue Smart Shuffle queue
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={explicitFilter}
+                      onChange={(e) => setExplicitFilter(e.target.checked)}
+                    />
+                    Filter explicit content
+                  </label>
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs text-[#A196B5] mb-2">Favorite Genres</label>
+                <label className="block text-xs text-[#A196B5] mb-2">Preferred Music Languages</label>
                 <div className="flex flex-wrap gap-2">
-                  {genres?.map((g) => {
-                    const selected = favoriteGenreIds.includes(g.id);
+                  {LANG_OPTIONS.map((l) => {
+                    const selected = preferredLanguages.includes(l.code);
                     return (
                       <button
                         type="button"
-                        key={g.id}
-                        onClick={() => toggleGenre(g.id)}
-                        className={`px-3.5 py-2 rounded-full text-xs font-medium border transition ${
+                        key={l.code}
+                        onClick={() => toggleItem(preferredLanguages, l.code, setPreferredLanguages)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
                           selected
-                            ? 'bg-[#7C3AED]/20 border-[#A855F7] text-[#F7F4FF]'
+                            ? 'bg-[#7C3AED]/25 border-[#A855F7] text-[#F7F4FF]'
                             : 'bg-[#090710] border-white/10 text-[#A196B5] hover:text-white'
                         }`}
                       >
-                        {g.name}
+                        {l.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#A196B5] mb-2">Favorite Genres &amp; Scenes</label>
+                <div className="flex flex-wrap gap-2">
+                  {GENRE_OPTIONS.map((g) => {
+                    const selected = favoriteGenres.includes(g);
+                    return (
+                      <button
+                        type="button"
+                        key={g}
+                        onClick={() => toggleItem(favoriteGenres, g, setFavoriteGenres)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                          selected
+                            ? 'bg-[#7C3AED]/25 border-[#A855F7] text-[#F7F4FF]'
+                            : 'bg-[#090710] border-white/10 text-[#A196B5] hover:text-white'
+                        }`}
+                      >
+                        {g}
                       </button>
                     );
                   })}
@@ -458,7 +500,7 @@ export default function SettingsPage() {
               </button>
             </form>
 
-            {/* Active Session Management */}
+            {/* Active Sessions */}
             <div className="rounded-2xl bg-[#171020] border border-white/[0.07] p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-[#F7F4FF] flex items-center gap-2">
@@ -511,7 +553,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Danger Zone: Account Deletion */}
+            {/* Delete Account */}
             <form
               onSubmit={handleDeleteAccount}
               className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-5 sm:p-6 space-y-3"
@@ -520,8 +562,7 @@ export default function SettingsPage() {
                 <Trash2 className="w-4 h-4" /> Delete Account
               </h2>
               <p className="text-xs text-[#A196B5]">
-                Permanently remove your account, personal playlists, likes, and listening history.
-                This cannot be undone.
+                Permanently remove your account, personal playlists, favorites, and listening history.
               </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input

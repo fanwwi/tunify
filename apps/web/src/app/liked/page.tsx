@@ -1,107 +1,91 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Heart, Play, Search } from 'lucide-react';
+import { Heart, Play, Sparkles } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { apiFetch } from '@/lib/api';
-import { useAuthStore } from '@/store/auth-store';
+import { RequireAuth } from '@/components/auth/RequireAuth';
+import { SongRow } from '@/components/music/SongRow';
 import { usePlayerStore } from '@/store/player-store';
-import { TrackRow } from '@/components/music/TrackRow';
-import type { Track } from '@/types';
+import { useToast } from '@/components/providers/ToastProvider';
+import { apiFetch } from '@/lib/api';
+import type { YouTubeSong } from '@/types';
 
 export default function LikedSongsPage() {
-  const { user } = useAuthStore();
-  const { playTrack } = usePlayerStore();
-  const [filter, setFilter] = useState('');
+  const { playSong, startSmartShuffle } = usePlayerStore();
+  const { toast } = useToast();
 
   const { data, isLoading } = useQuery({
-    queryKey: ['liked-tracks', user?.id],
-    queryFn: () => apiFetch<{ items: Track[]; total: number }>('/library/liked?limit=100'),
-    enabled: Boolean(user),
+    queryKey: ['liked-songs-page'],
+    queryFn: () => apiFetch<{ items: YouTubeSong[]; total: number }>('/library/liked?limit=100'),
   });
 
-  const tracks = (data?.items ?? []).filter(
-    (t) =>
-      !filter.trim() ||
-      t.title.toLowerCase().includes(filter.toLowerCase()) ||
-      t.artist.name.toLowerCase().includes(filter.toLowerCase()),
-  );
+  const handleFavoritesMix = async () => {
+    const res = await startSmartShuffle('favorites_mix');
+    if (!res.ok && res.warning) toast(res.warning, 'info');
+    else toast('Playing Favorites Mix Smart Shuffle!', 'success');
+  };
 
   return (
     <AppShell>
-      {!user ? (
-        <div className="rounded-3xl bg-[#171020] border border-white/[0.08] p-12 text-center max-w-lg mx-auto mt-12">
-          <Heart className="w-10 h-10 text-[#A855F7] mx-auto mb-3" />
-          <h1 className="text-2xl font-bold text-[#F7F4FF]">Liked Songs</h1>
-          <p className="text-sm text-[#A196B5] mt-2 mb-6">
-            Sign in to view and play your liked songs collection.
-          </p>
-          <Link
-            href="/login"
-            className="px-6 py-3 rounded-full bg-[#7C3AED] text-[#F7F4FF] text-sm font-semibold"
-          >
-            Sign In
-          </Link>
-        </div>
-      ) : (
+      <RequireAuth>
         <div className="space-y-6">
-          <section className="rounded-3xl bg-gradient-to-br from-[#A855F7]/25 via-[#171020] to-[#090710] border border-white/[0.08] p-6 md:p-8 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6">
-            <div className="flex items-center gap-5">
-              <div className="w-20 h-20 md:w-24 md:h-24 rounded-2xl bg-gradient-to-br from-[#A855F7] to-[#6D28D9] flex items-center justify-center shadow-2xl">
-                <Heart className="w-10 h-10 text-[#090710] fill-current" />
+          <div className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/35 via-[#171020] to-[#090710] border border-[#A855F7]/30 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center shadow-xl shadow-violet-600/40 shrink-0">
+                <Heart className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-current" />
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-[#A855F7]">
-                  Collection
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#D8B4FE]">
+                  Personal Favorites
                 </p>
-                <h1 className="text-3xl md:text-4xl font-bold text-[#F7F4FF]">Liked Songs</h1>
-                <p className="text-sm text-[#A196B5] mt-1">{data?.total ?? 0} tracks saved</p>
+                <h1 className="text-2xl sm:text-4xl font-black text-[#F7F4FF]">Favorite Songs</h1>
+                <p className="text-xs text-[#A196B5] mt-1">{data?.total ?? 0} saved tracks</p>
               </div>
             </div>
 
-            {tracks[0] && (
+            <div className="flex flex-wrap gap-2">
+              {data?.items && data.items.length > 0 && (
+                <button
+                  onClick={() => playSong(data.items[0], data.items, { type: 'favorites' })}
+                  className="px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-bold text-white inline-flex items-center gap-2 transition"
+                >
+                  <Play className="w-4 h-4 fill-current" /> Play All
+                </button>
+              )}
               <button
-                onClick={() => playTrack(tracks[0], tracks, { type: 'liked' })}
-                className="px-6 py-3 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-sm font-semibold transition flex items-center gap-2"
+                onClick={handleFavoritesMix}
+                className="px-5 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/15 border border-white/10 text-xs font-bold text-[#D8B4FE] inline-flex items-center gap-2 transition"
               >
-                <Play className="w-4 h-4 fill-current" /> Play All
+                <Sparkles className="w-4 h-4 text-[#A855F7]" /> Favorites Mix
               </button>
-            )}
-          </section>
-
-          <div className="relative max-w-sm">
-            <Search className="w-4 h-4 text-[#A196B5] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter liked songs..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#171020] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A855F7]"
-            />
+            </div>
           </div>
 
-          <section className="rounded-2xl bg-[#171020] border border-white/[0.06] p-2">
+          <div className="rounded-3xl bg-[#171020] border border-white/[0.07] p-4">
             {isLoading ? (
-              <p className="p-8 text-center text-sm text-[#A196B5]">Loading liked songs...</p>
-            ) : tracks.length === 0 ? (
-              <p className="p-10 text-center text-sm text-[#A196B5]">
-                No liked tracks yet. Tap the heart icon on any song to save it here.
-              </p>
+              <p className="text-xs text-[#A196B5] py-10 text-center">Loading Favorite Songs...</p>
+            ) : data?.items?.length ? (
+              <div className="space-y-1">
+                {data.items.map((song, idx) => (
+                  <SongRow
+                    key={song.videoId}
+                    song={song}
+                    index={idx}
+                    queue={data.items}
+                    contextType="favorites"
+                  />
+                ))}
+              </div>
             ) : (
-              tracks.map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  queue={tracks}
-                  context={{ type: 'liked' }}
-                />
-              ))
+              <p className="text-xs text-[#A196B5] py-12 text-center">
+                You haven&apos;t saved any Favorite Songs yet. Explore global &amp; regional music
+                and click the heart button on tracks you love.
+              </p>
             )}
-          </section>
+          </div>
         </div>
-      )}
+      </RequireAuth>
     </AppShell>
   );
 }

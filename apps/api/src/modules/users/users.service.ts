@@ -28,29 +28,28 @@ export class UsersService {
             id: true,
             role: true,
             createdAt: true,
-            artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
             preferences: {
-              select: { favoriteGenreIds: true, favoriteArtistIds: true },
+              select: { favoriteGenres: true, countryCode: true, preferredLanguages: true },
             },
             playlists: {
               where: { isPublic: true },
               orderBy: { updatedAt: 'desc' },
               take: 12,
               include: {
-                _count: { select: { tracks: true, followers: true } },
+                _count: { select: { items: true, followers: true } },
               },
             },
-            followedArtists: {
+            favoriteArtists: {
               take: 12,
-              include: { artist: true },
+              orderBy: { createdAt: 'desc' },
             },
             _count: {
               select: {
                 followers: true,
                 followingUsers: true,
-                likedTracks: true,
+                favoriteSongs: true,
                 playlists: true,
-                listeningHistory: true,
+                recentlyPlayed: true,
               },
             },
           },
@@ -61,12 +60,6 @@ export class UsersService {
     if (!profile) {
       throw new NotFoundException('User profile not found');
     }
-
-    const favoriteGenres = profile.user.preferences?.favoriteGenreIds?.length
-      ? await this.prisma.genre.findMany({
-          where: { id: { in: profile.user.preferences.favoriteGenreIds } },
-        })
-      : [];
 
     let isFollowing = false;
     if (viewerId && viewerId !== profile.userId) {
@@ -93,11 +86,16 @@ export class UsersService {
       isPublic: profile.isPublic,
       role: profile.user.role,
       joinedAt: profile.user.createdAt,
-      artistProfile: profile.user.artistProfile,
       isFollowing,
-      counts: profile.user._count,
-      favoriteGenres,
-      followedArtists: profile.user.followedArtists.map((fa) => fa.artist),
+      counts: {
+        followers: profile.user._count.followers,
+        followingUsers: profile.user._count.followingUsers,
+        likedTracks: profile.user._count.favoriteSongs,
+        playlists: profile.user._count.playlists,
+        listeningHistory: profile.user._count.recentlyPlayed,
+      },
+      favoriteGenres: profile.user.preferences?.favoriteGenres || [],
+      favoriteArtists: profile.user.favoriteArtists,
       publicPlaylists: profile.user.playlists,
     };
   }
@@ -124,7 +122,7 @@ export class UsersService {
       data.username = normalized;
     }
 
-    const updated = await this.prisma.userProfile.update({
+    return this.prisma.userProfile.update({
       where: { userId },
       data: {
         username: data.username,
@@ -135,8 +133,6 @@ export class UsersService {
         isPublic: data.isPublic,
       },
     });
-
-    return updated;
   }
 
   async uploadAvatar(userId: string, file: Express.Multer.File) {
@@ -166,15 +162,16 @@ export class UsersService {
   async updatePreferences(
     userId: string,
     data: {
-      audioQuality?: string;
+      countryCode?: string;
+      preferredLanguages?: string[];
+      preferredRegions?: string[];
+      favoriteGenres?: string[];
       explicitFilter?: boolean;
       autoplay?: boolean;
-      crossfadeSeconds?: number;
       volume?: number;
       repeatMode?: string;
       shuffle?: boolean;
-      favoriteGenreIds?: string[];
-      favoriteArtistIds?: string[];
+      smartShuffleMode?: string;
     },
   ) {
     return this.prisma.userPreference.upsert({

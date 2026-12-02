@@ -87,7 +87,6 @@ export class AuthService {
       avatarUrl: string | null;
       country: string | null;
     } | null;
-    artistProfile?: { id: string; name: string; slug: string; verified: boolean } | null;
   }) {
     return {
       id: user.id,
@@ -97,7 +96,6 @@ export class AuthService {
       emailVerified: Boolean(user.emailVerified),
       createdAt: user.createdAt,
       profile: user.profile ?? null,
-      artistProfile: user.artistProfile ?? null,
     };
   }
 
@@ -142,7 +140,6 @@ export class AuthService {
       },
       include: {
         profile: true,
-        artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
       },
     });
 
@@ -187,14 +184,12 @@ export class AuthService {
           where: { email: rawIdentifier },
           include: {
             profile: true,
-            artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
           },
         })
       : await this.prisma.user.findFirst({
           where: { profile: { username: rawIdentifier } },
           include: {
             profile: true,
-            artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
           },
         });
 
@@ -243,7 +238,6 @@ export class AuthService {
         user: {
           include: {
             profile: true,
-            artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
           },
         },
       },
@@ -316,12 +310,11 @@ export class AuthService {
       include: {
         profile: true,
         preferences: true,
-        artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
         _count: {
           select: {
-            likedTracks: true,
+            favoriteSongs: true,
+            favoriteArtists: true,
             playlists: true,
-            followedArtists: true,
             followers: true,
             followingUsers: true,
           },
@@ -332,7 +325,14 @@ export class AuthService {
     return {
       ...this.formatUser(user),
       preferences: user.preferences,
-      counts: user._count,
+      counts: {
+        likedTracks: user._count.favoriteSongs,
+        favoriteSongs: user._count.favoriteSongs,
+        favoriteArtists: user._count.favoriteArtists,
+        playlists: user._count.playlists,
+        followers: user._count.followers,
+        followingUsers: user._count.followingUsers,
+      },
     };
   }
 
@@ -553,7 +553,6 @@ export class AuthService {
       where: { OR: [{ googleId: googleUser.googleId }, { email }] },
       include: {
         profile: true,
-        artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
       },
     });
 
@@ -576,7 +575,6 @@ export class AuthService {
         },
         include: {
           profile: true,
-          artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
         },
       });
     } else if (!user.googleId) {
@@ -585,7 +583,6 @@ export class AuthService {
         data: { googleId: googleUser.googleId, emailVerified: true, lastLoginAt: new Date() },
         include: {
           profile: true,
-          artistProfile: { select: { id: true, name: true, slug: true, verified: true } },
         },
       });
     }

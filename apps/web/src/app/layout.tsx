@@ -24,9 +24,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'TUNIFY — Feel The Frequency',
+  title: 'TUNIFY 5.0 — Global Music Discovery & Smart Shuffle',
   description:
-    'TUNIFY is a modern global music ecosystem combining full-length streaming, synchronized lyrics, official music videos, and personalized discovery. Feel the frequency.',
+    'TUNIFY 5.0 is a global & Central Asian music discovery platform with intelligent Smart Shuffle, personal Taste Profile, authorized lyrics, and official YouTube IFrame playback.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

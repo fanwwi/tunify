@@ -11,14 +11,13 @@ import {
   Library,
   Heart,
   BarChart3,
-  Radio,
-  Mic2,
+  Flame,
+  Sparkles,
   ShieldCheck,
   Settings,
   User as UserIcon,
   Plus,
   LogOut,
-  Disc3,
   ListMusic,
   Download,
 } from 'lucide-react';
@@ -36,7 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, clearAuth } = useAuthStore();
-  const { queueOpen, lyricsOpen, currentTrack } = usePlayerStore();
+  const { queueOpen, lyricsOpen, currentSong } = usePlayerStore();
   const { toast } = useToast();
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [canInstallPwa, setCanInstallPwa] = useState(false);
@@ -101,23 +100,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navPrimary = [
     { href: '/home', label: 'Home', icon: Home },
-    { href: '/full-songs', label: 'Full Songs', icon: Disc3 },
-    { href: '/explore', label: 'Explore', icon: Compass },
-    { href: '/search', label: 'Search', icon: Search },
-    { href: '/rooms', label: 'Listening Rooms', icon: Radio },
+    { href: '/smart-shuffle', label: 'Smart Shuffle', icon: Sparkles },
+    { href: '/popular', label: 'Popular & Trending', icon: Flame },
+    { href: '/explore', label: 'Explore Regions', icon: Compass },
+    { href: '/search', label: 'Global Search', icon: Search },
   ];
 
   const navLibrary = [
     { href: '/library', label: 'Your Library', icon: Library },
-    { href: '/liked', label: 'Liked Songs', icon: Heart },
-    { href: '/history', label: 'History & Stats', icon: BarChart3 },
+    { href: '/liked', label: 'Favorite Songs', icon: Heart },
+    { href: '/history', label: 'Taste & History', icon: BarChart3 },
   ];
 
   return (
     <div className="min-h-screen bg-[#090710] text-[#F7F4FF] flex w-full max-w-full overflow-x-hidden relative">
-      {/* Subtle Controlled Ambient Violet Lighting */}
+      {/* Subtle Neon Violet Ambient Lighting */}
       <div
-        className="pointer-events-none fixed top-0 left-1/4 w-[520px] h-[320px] rounded-full opacity-[0.07] blur-[120px] z-0"
+        className="pointer-events-none fixed top-0 left-1/4 w-[520px] h-[320px] rounded-full opacity-[0.08] blur-[120px] z-0"
         style={{ background: 'radial-gradient(circle, #7C3AED 0%, transparent 72%)' }}
       />
 
@@ -217,16 +216,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Download className="w-3.5 h-3.5 text-[#A855F7]" /> Install TUNIFY App
             </button>
           )}
-          <Link
-            href="/artist-studio"
-            className={`flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium transition ${
-              pathname === '/artist-studio'
-                ? 'bg-[#7C3AED]/20 text-[#D8B4FE]'
-                : 'text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.04]'
-            }`}
-          >
-            <Mic2 className="w-3.5 h-3.5" /> Artist Studio
-          </Link>
           {user?.role === 'ADMIN' && (
             <Link
               href="/admin"
@@ -239,6 +228,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ShieldCheck className="w-3.5 h-3.5" /> Admin Dashboard
             </Link>
           )}
+          <p className="px-3.5 pt-1 text-[10px] text-[#A196B5]/60">
+            Powered by YouTube Data API &amp; Official IFrame Player
+          </p>
         </div>
       </aside>
 
@@ -260,26 +252,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="hidden sm:flex items-center gap-2.5 w-56 md:w-72 lg:w-96 px-4 py-2 rounded-full bg-[#171020] border border-white/[0.07] text-xs text-[#A196B5] hover:border-[#7C3AED]/50 transition text-left"
             >
               <Search className="w-3.5 h-3.5 text-[#A855F7] shrink-0" />
-              <span className="truncate">Search songs, artists, lyrics, genres...</span>
+              <span className="truncate">Search global, Kyrgyz, Kazakh songs, artists, videos...</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {canInstallPwa && (
-              <button
-                onClick={handleInstallPwa}
-                className="md:hidden p-2 rounded-full bg-[#7C3AED]/20 text-[#D8B4FE]"
-                title="Install TUNIFY"
-              >
-                <Download className="w-4 h-4" />
-              </button>
-            )}
             <Link
-              href="/full-songs"
-              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE]"
-              title="Full Songs"
+              href="/smart-shuffle"
+              className="md:hidden p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20"
+              title="Smart Shuffle"
             >
-              <Disc3 className="w-4 h-4" />
+              <Sparkles className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/popular"
+              className="md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE]"
+              title="Popular"
+            >
+              <Flame className="w-4 h-4" />
             </Link>
             <Link
               href="/explore"
@@ -343,7 +333,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content */}
         <main
           className={`flex-1 px-3 sm:px-4 md:px-8 pt-5 md:pt-6 ${
-            currentTrack ? 'pb-40 md:pb-28' : 'pb-24 md:pb-28'
+            currentSong ? 'pb-60 md:pb-32' : 'pb-24 md:pb-28'
           } max-w-[1600px] w-full mx-auto min-w-0`}
         >
           {children}
@@ -353,7 +343,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Right Queue Drawer */}
       <QueueDrawer />
 
-      {/* Persistent Global Audio Player */}
+      {/* Persistent Global YouTube Player & Music Bar */}
       <PlayerBar />
 
       {/* Mobile Bottom Navigation Bar */}

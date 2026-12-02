@@ -1,0 +1,119 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { Sparkles, Shuffle, Loader2, ArrowRight } from 'lucide-react';
+import { usePlayerStore } from '@/store/player-store';
+import { useToast } from '@/components/providers/ToastProvider';
+import type { SmartShuffleMode } from '@/types';
+
+const QUICK_MODES: Array<{ id: SmartShuffleMode; label: string }> = [
+  { id: 'my_taste', label: 'My Taste' },
+  { id: 'discover', label: 'Discover' },
+  { id: 'global_hits', label: 'Global Hits' },
+  { id: 'regional_mix', label: 'Regional Mix' },
+  { id: 'kyrgyz_mix', label: 'Kyrgyz Mix' },
+  { id: 'kazakh_mix', label: 'Kazakh Mix' },
+  { id: 'genre_mix', label: 'Genre Mix' },
+  { id: 'favorites_mix', label: 'Favorites Mix' },
+];
+
+export function SmartShuffleLauncher({ compact = false }: { compact?: boolean }) {
+  const { startSmartShuffle, smartShuffleLoading, smartShuffleMode } = usePlayerStore();
+  const { toast } = useToast();
+  const [selectedMode, setSelectedMode] = useState<SmartShuffleMode>(smartShuffleMode || 'my_taste');
+  const [selectedGenre, setSelectedGenre] = useState('Pop');
+
+  const handleLaunch = async (modeOverride?: SmartShuffleMode) => {
+    const mode = modeOverride || selectedMode;
+    setSelectedMode(mode);
+    const res = await startSmartShuffle(mode, mode === 'genre_mix' ? selectedGenre : undefined);
+    if (!res.ok) {
+      toast(res.warning || 'Could not start Smart Shuffle', 'info');
+    } else {
+      toast(`Smart Shuffle (${QUICK_MODES.find((m) => m.id === mode)?.label}) playing!`, 'success');
+    }
+  };
+
+  return (
+    <section
+      className={`relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#110B1B] border border-[#7C3AED]/35 ${
+        compact ? 'p-5' : 'p-6 md:p-7'
+      }`}
+    >
+      <div
+        className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full opacity-25 blur-3xl"
+        style={{ background: 'radial-gradient(circle, #A855F7 0%, transparent 70%)' }}
+      />
+
+      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-2 max-w-xl">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#7C3AED]/20 border border-[#A855F7]/35 text-[11px] font-semibold text-[#D8B4FE]">
+            <Sparkles className="w-3.5 h-3.5 text-[#A855F7]" /> TUNIFY Smart Shuffle Engine
+          </div>
+          <h2 className={`${compact ? 'text-xl' : 'text-2xl md:text-3xl'} font-extrabold text-[#F7F4FF] tracking-tight`}>
+            Intelligent Music Flow, Built Around Your Taste
+          </h2>
+          <p className="text-xs sm:text-sm text-[#A196B5] leading-relaxed">
+            Blends your favorites, replays, genres, and Central Asian or global discoveries — never
+            just random, avoiding repeats and skipped tracks.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            onClick={() => handleLaunch()}
+            disabled={smartShuffleLoading}
+            className="px-6 py-3 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white text-sm font-bold transition inline-flex items-center gap-2 shadow-[0_0_28px_-4px_rgba(168,85,247,0.75)] active:scale-95 disabled:opacity-60"
+          >
+            {smartShuffleLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Shuffle className="w-4 h-4" />
+            )}
+            Start Smart Shuffle
+          </button>
+          <Link
+            href="/smart-shuffle"
+            className="px-4 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#D8B4FE] text-xs font-semibold inline-flex items-center gap-1.5 transition"
+          >
+            Studio <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Mode Selector Chips */}
+      <div className="relative z-10 mt-5 flex flex-wrap items-center gap-2">
+        {QUICK_MODES.map((m) => (
+          <button
+            key={m.id}
+            onClick={() => setSelectedMode(m.id)}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition border ${
+              selectedMode === m.id
+                ? 'bg-[#7C3AED] text-white border-[#A855F7] shadow-[0_0_14px_-3px_rgba(168,85,247,0.7)]'
+                : 'bg-[#090710]/60 text-[#A196B5] border-white/[0.08] hover:text-white hover:border-[#7C3AED]/40'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+
+        {selectedMode === 'genre_mix' && (
+          <select
+            value={selectedGenre}
+            onChange={(e) => setSelectedGenre(e.target.value)}
+            className="px-3 py-1.5 rounded-full bg-[#090710] border border-[#A855F7]/50 text-xs text-[#D8B4FE]"
+          >
+            {['Pop', 'Hip-Hop', 'Rap', 'R&B', 'Indie', 'Rock', 'Electronic', 'Jazz', 'Lo-fi', 'K-pop', 'J-pop', 'Afrobeat', 'Latin'].map(
+              (g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ),
+            )}
+          </select>
+        )}
+      </div>
+    </section>
+  );
+}

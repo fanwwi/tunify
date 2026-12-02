@@ -18,25 +18,25 @@ import {
   ListMusic,
   Loader2,
   AlertTriangle,
-  Info,
   Maximize2,
-  ExternalLink,
   Mic2,
-  Video,
+  Sparkles,
+  ThumbsDown,
   X,
 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
 import { apiFetch } from '@/lib/api';
-import { formatDuration, getFallbackGradient } from '@/lib/format';
+import { formatDuration } from '@/lib/format';
 import { useToast } from '@/components/providers/ToastProvider';
 import { FullScreenPlayer } from './FullScreenPlayer';
 import { LyricsPanel } from './LyricsPanel';
+import { YouTubePlayerHost } from './YouTubePlayerHost';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
 
 export function PlayerBar() {
   const {
-    currentTrack,
+    currentSong,
     isPlaying,
     isBuffering,
     error,
@@ -46,6 +46,8 @@ export function PlayerBar() {
     muted,
     shuffle,
     repeatMode,
+    smartShuffleActive,
+    smartShuffleMode,
     queueOpen,
     lyricsOpen,
     togglePlay,
@@ -59,72 +61,108 @@ export function PlayerBar() {
     toggleQueueOpen,
     toggleLyricsOpen,
     openFullScreen,
+    startSmartShuffle,
+    dismissCurrentRecommendation,
   } = usePlayerStore();
 
   const { user, likedTrackIds, toggleLikedTrackId } = useAuthStore();
   const { toast } = useToast();
-  const [showLicense, setShowLicense] = useState(false);
+  const [startingSmart, setStartingSmart] = useState(false);
 
-  if (!currentTrack) {
+  const handleQuickSmartShuffle = async () => {
+    setStartingSmart(true);
+    const res = await startSmartShuffle(smartShuffleMode || 'my_taste');
+    setStartingSmart(false);
+    if (!res.ok && res.warning) {
+      toast(res.warning, 'info');
+    } else {
+      toast('Smart Shuffle started!', 'success');
+    }
+  };
+
+  if (!currentSong) {
     return (
       <div className="hidden md:flex fixed bottom-0 left-0 right-0 z-40 h-20 bg-[#171020]/95 border-t border-white/[0.07] backdrop-blur-2xl px-6 items-center justify-between text-xs text-[#A196B5]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[#1E162A] border border-white/[0.06] flex items-center justify-center">
-            <ListMusic className="w-4 h-4 text-[#A855F7]" />
+          <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/30 flex items-center justify-center">
+            <Sparkles className="w-4 h-4 text-[#A855F7]" />
           </div>
           <div>
-            <div className="text-[#F7F4FF] font-medium text-sm flex items-center gap-2">
-              <span>TUNIFY Audio Engine</span> <FrequencyVisualizer playing={false} bars={4} height={12} />
+            <div className="text-[#F7F4FF] font-semibold text-sm flex items-center gap-2">
+              <span>TUNIFY 5.0 Music Discovery</span>
+              <FrequencyVisualizer playing={false} bars={4} height={12} />
             </div>
             <p className="text-xs text-[#A196B5]">
-              Feel the frequency • Full-length streaming, synced lyrics &amp; official video mode
+              Global &amp; Central Asian discovery powered by official YouTube IFrame Player
             </p>
           </div>
         </div>
-        <button
-          onClick={() => toggleQueueOpen()}
-          className="px-3.5 py-2 rounded-lg bg-[#1E162A] hover:bg-white/10 text-[#F7F4FF] text-xs font-medium transition flex items-center gap-1.5"
-        >
-          <ListMusic className="w-3.5 h-3.5" /> Queue
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleQuickSmartShuffle}
+            disabled={startingSmart}
+            className="px-4 py-2 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-[0_0_20px_-6px_rgba(124,58,237,0.8)]"
+          >
+            {startingSmart ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            Smart Shuffle
+          </button>
+          <button
+            onClick={() => toggleQueueOpen()}
+            className="px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#F7F4FF] text-xs font-medium transition flex items-center gap-1.5"
+          >
+            <ListMusic className="w-3.5 h-3.5" /> Queue
+          </button>
+        </div>
       </div>
     );
   }
 
-  const isLiked = likedTrackIds.includes(currentTrack.id);
-  const totalDuration = duration || currentTrack.duration || 1;
+  const isLiked = likedTrackIds.includes(currentSong.videoId);
+  const totalDuration = duration || currentSong.durationSec || 1;
   const progressPct = Math.min(100, (currentTime / totalDuration) * 100);
-  const isFullTrack =
-    currentTrack.playbackAvailability === 'FULL_TRACK' ||
-    currentTrack.playbackAvailability === 'FULL_STREAM';
-  const isPreview = currentTrack.playbackAvailability === 'PREVIEW_ONLY';
-  const externalLink =
-    currentTrack.externalUrls?.appleMusic ||
-    currentTrack.externalUrls?.spotify ||
-    currentTrack.externalUrls?.spotifySearch ||
-    currentTrack.externalUrls?.audius;
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!user) {
-      toast('Sign in to save liked songs', 'info');
+      toast('Sign in to save Favorite Songs', 'info');
       return;
     }
-    toggleLikedTrackId(currentTrack.id);
+    toggleLikedTrackId(currentSong.videoId);
     try {
-      const res = await apiFetch<{ liked: boolean }>(`/library/liked/${currentTrack.id}`, {
+      const res = await apiFetch<{ liked: boolean }>(`/library/liked/${currentSong.videoId}`, {
         method: 'POST',
+        body: JSON.stringify({
+          title: currentSong.title,
+          artist: currentSong.artist,
+          channelId: currentSong.channelId,
+          channelTitle: currentSong.channelTitle,
+          thumbnailUrl: currentSong.thumbnailUrl,
+          durationSec: currentSong.durationSec,
+          genre: currentSong.genre || undefined,
+          countryCode: currentSong.countryCode || undefined,
+          language: currentSong.language || undefined,
+          contentType: currentSong.contentType,
+          verifiedOfficial: currentSong.verifiedOfficial,
+        }),
       });
-      toggleLikedTrackId(currentTrack.id, res.liked);
-      toast(res.liked ? 'Added to Liked Songs' : 'Removed from Liked Songs', 'success');
+      toggleLikedTrackId(currentSong.videoId, res.liked);
+      toast(res.liked ? 'Added to Favorite Songs' : 'Removed from Favorite Songs', 'success');
     } catch {
-      toggleLikedTrackId(currentTrack.id);
-      toast('Could not update liked songs', 'error');
+      toggleLikedTrackId(currentSong.videoId);
+      toast('Could not update favorites', 'error');
     }
   };
 
   return (
     <>
+      {/* Persistent Official Visible YouTube IFrame Player */}
+      <YouTubePlayerHost />
+
+      {/* Fullscreen Theater & Lyrics Overlay */}
       <FullScreenPlayer />
 
       {/* Desktop Right-Side Synchronized Lyrics Drawer */}
@@ -138,10 +176,10 @@ export function PlayerBar() {
             className="hidden md:flex fixed top-0 right-0 bottom-20 z-30 w-96 bg-[#171020]/98 border-l border-white/[0.08] backdrop-blur-2xl flex-col p-5"
           >
             <div className="flex items-center justify-between mb-3">
-              <div>
-                <h2 className="font-bold text-sm text-[#F7F4FF]">Synchronized Lyrics</h2>
+              <div className="min-w-0">
+                <h2 className="font-bold text-sm text-[#F7F4FF]">Lyrics</h2>
                 <p className="text-xs text-[#A196B5] truncate max-w-[260px]">
-                  {currentTrack.title} — {currentTrack.artist.name}
+                  {currentSong.title} — {currentSong.artist}
                 </p>
               </div>
               <button
@@ -153,7 +191,9 @@ export function PlayerBar() {
             </div>
             <div className="flex-1 min-h-0">
               <LyricsPanel
-                trackId={currentTrack.id}
+                videoId={currentSong.videoId}
+                title={currentSong.title}
+                artist={currentSong.artist}
                 compact
                 onExpandFullScreen={() => {
                   toggleLyricsOpen(false);
@@ -165,38 +205,11 @@ export function PlayerBar() {
         )}
       </AnimatePresence>
 
-      {showLicense && (
-        <div className="fixed bottom-24 left-4 right-4 sm:left-6 sm:right-auto sm:w-96 z-50 rounded-2xl bg-[#1E162A] border border-white/10 p-4 shadow-2xl text-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="font-semibold text-[#F7F4FF] flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 text-[#A855F7]" /> Source & License Attribution
-            </span>
-            <button onClick={() => setShowLicense(false)} className="text-[#A196B5] hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <p className="text-[#A196B5] leading-relaxed mb-2">{currentTrack.attribution}</p>
-          <div className="flex items-center justify-between text-[11px] pt-2 border-t border-white/[0.07]">
-            <span className="text-[#A855F7] font-medium">{currentTrack.licenseType}</span>
-            {externalLink && (
-              <a
-                href={externalLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#D8B4FE] hover:underline"
-              >
-                Open Externally <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* MOBILE COMPACT FLOATING MINI-PLAYER (< md) */}
       <div className="md:hidden fixed left-2 right-2 bottom-[calc(62px+env(safe-area-inset-bottom))] z-40">
         <div
-          onClick={() => openFullScreen('artwork')}
-          className="relative rounded-2xl bg-[#1E162A]/95 border border-white/10 backdrop-blur-2xl shadow-2xl shadow-black/70 overflow-hidden cursor-pointer active:scale-[0.99] transition"
+          onClick={() => openFullScreen('player')}
+          className="relative rounded-2xl bg-[#171020]/95 border border-white/10 backdrop-blur-2xl shadow-2xl shadow-black/70 overflow-hidden cursor-pointer active:scale-[0.99] transition"
         >
           <div className="h-[2.5px] w-full bg-white/10">
             <div
@@ -208,23 +221,19 @@ export function PlayerBar() {
           <div className="px-2.5 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-white/10">
-                {currentTrack.coverUrl ? (
-                  <img src={currentTrack.coverUrl} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <div
-                    className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(currentTrack.id)} flex items-center justify-center text-xs font-bold`}
-                  >
-                    {currentTrack.title.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
+                <img
+                  src={currentSong.thumbnailUrl}
+                  alt={currentSong.title}
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-[#F7F4FF] truncate leading-tight">
-                  {currentTrack.title}
+                  {currentSong.title}
                 </p>
                 <p className="text-[11px] text-[#A196B5] truncate mt-0.5">
-                  {currentTrack.artist.name}
-                  {isPreview ? ' • 30s Preview' : ' • Full Track'}
+                  {currentSong.artist}
+                  {smartShuffleActive ? ' • Smart Shuffle' : ''}
                 </p>
               </div>
             </div>
@@ -239,7 +248,7 @@ export function PlayerBar() {
               </button>
               <button
                 onClick={handleLike}
-                aria-label={isLiked ? 'Unlike track' : 'Like track'}
+                aria-label={isLiked ? 'Remove from favorites' : 'Add to favorites'}
                 className={`w-9 h-9 rounded-full flex items-center justify-center ${
                   isLiked ? 'text-[#A855F7]' : 'text-[#A196B5]'
                 }`}
@@ -249,7 +258,7 @@ export function PlayerBar() {
               <button
                 onClick={togglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-10 h-10 rounded-full bg-[#F7F4FF] text-[#090710] flex items-center justify-center"
+                className="w-10 h-10 rounded-full bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center"
               >
                 {isBuffering ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -267,22 +276,18 @@ export function PlayerBar() {
       {/* DESKTOP PERSISTENT PLAYER BAR (md+) */}
       <footer className="hidden md:block fixed bottom-0 left-0 right-0 z-40 bg-[#171020]/95 border-t border-white/[0.08] backdrop-blur-2xl">
         <div className="h-[84px] px-6 flex items-center justify-between gap-4">
-          {/* Left: Track Info */}
+          {/* Left: Song Info */}
           <div className="flex items-center gap-3 min-w-0 w-[30%]">
             <button
-              onClick={() => openFullScreen('artwork')}
-              title="Expand full-screen player"
+              onClick={() => openFullScreen('player')}
+              title="Expand theater & lyrics view"
               className="relative group w-13 h-13 rounded-lg overflow-hidden shrink-0 border border-white/10"
             >
-              {currentTrack.coverUrl ? (
-                <img src={currentTrack.coverUrl} alt={currentTrack.title} className="w-full h-full object-cover" />
-              ) : (
-                <div
-                  className={`w-full h-full bg-gradient-to-br ${getFallbackGradient(currentTrack.id)} flex items-center justify-center text-xs font-bold`}
-                >
-                  {currentTrack.title.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              <img
+                src={currentSong.thumbnailUrl}
+                alt={currentSong.title}
+                className="w-full h-full object-cover"
+              />
               <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
                 <Maximize2 className="w-4 h-4 text-white" />
               </span>
@@ -291,58 +296,64 @@ export function PlayerBar() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <Link
-                  href={
-                    currentTrack.album
-                      ? `/albums/${currentTrack.album.id}`
-                      : `/artists/${currentTrack.artist.id}`
-                  }
-                  className="text-sm font-medium text-[#F7F4FF] hover:text-[#A855F7] truncate transition"
+                  href={`/song/${currentSong.videoId}`}
+                  className="text-sm font-medium text-[#F7F4FF] hover:text-[#D8B4FE] truncate transition"
                 >
-                  {currentTrack.title}
+                  {currentSong.title}
                 </Link>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${
-                    isFullTrack
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-[#7C3AED]/15 text-[#D8B4FE]'
-                  }`}
-                >
-                  {isFullTrack ? 'FULL' : '30s'}
-                </span>
-                <button
-                  onClick={() => setShowLicense((v) => !v)}
-                  title="License & attribution info"
-                  className="text-[#A196B5] hover:text-[#A855F7] transition shrink-0"
-                >
-                  <Info className="w-3.5 h-3.5" />
-                </button>
+                {currentSong.verifiedOfficial && (
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 bg-[#7C3AED]/25 text-[#D8B4FE]">
+                    OFFICIAL
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2">
-                <Link
-                  href={`/artists/${currentTrack.artist.id}`}
-                  className="text-xs text-[#A196B5] hover:text-[#F7F4FF] truncate transition"
-                >
-                  {currentTrack.artist.name}
-                </Link>
+                {currentSong.channelId ? (
+                  <Link
+                    href={`/channel/${currentSong.channelId}?name=${encodeURIComponent(currentSong.artist)}`}
+                    className="text-xs text-[#A196B5] hover:text-[#F7F4FF] truncate transition"
+                  >
+                    {currentSong.artist}
+                  </Link>
+                ) : (
+                  <span className="text-xs text-[#A196B5] truncate">{currentSong.artist}</span>
+                )}
                 {error && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-rose-400 truncate">
                     <AlertTriangle className="w-3 h-3 shrink-0" /> {error}
                   </span>
                 )}
               </div>
+              {currentSong.recommendationReason && !error && (
+                <p className="text-[10px] text-[#A855F7] truncate mt-0.5">
+                  {currentSong.recommendationReason}
+                </p>
+              )}
             </div>
 
-            <button
-              onClick={handleLike}
-              aria-label={isLiked ? 'Unlike track' : 'Like track'}
-              className={`p-2 rounded-full transition shrink-0 ${
-                isLiked
-                  ? 'text-[#A855F7] hover:text-[#D8B4FE]'
-                  : 'text-[#A196B5] hover:text-white'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-            </button>
+            <div className="flex items-center shrink-0">
+              <button
+                onClick={handleLike}
+                aria-label={isLiked ? 'Unlike song' : 'Like song'}
+                className={`p-2 rounded-full transition ${
+                  isLiked ? 'text-[#A855F7] hover:text-[#D8B4FE]' : 'text-[#A196B5] hover:text-white'
+                }`}
+              >
+                <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
+              </button>
+              {smartShuffleActive && (
+                <button
+                  onClick={() => {
+                    dismissCurrentRecommendation();
+                    toast('Skipping — Smart Shuffle will adjust your mix', 'info');
+                  }}
+                  title="Not my vibe (adjust Smart Shuffle)"
+                  className="p-2 rounded-full text-[#A196B5] hover:text-rose-400 transition"
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Center: Transport + Scrubber */}
@@ -352,14 +363,16 @@ export function PlayerBar() {
                 onClick={toggleShuffle}
                 aria-label="Toggle shuffle"
                 className={`p-1.5 rounded-full transition ${
-                  shuffle ? 'text-[#A855F7]' : 'text-[#A196B5] hover:text-white'
+                  shuffle || smartShuffleActive
+                    ? 'text-[#A855F7]'
+                    : 'text-[#A196B5] hover:text-white'
                 }`}
               >
                 <Shuffle className="w-4 h-4" />
               </button>
               <button
                 onClick={prevTrack}
-                aria-label="Previous track"
+                aria-label="Previous song"
                 className="p-1.5 text-[#F7F4FF]/80 hover:text-white transition"
               >
                 <SkipBack className="w-5 h-5 fill-current" />
@@ -367,7 +380,7 @@ export function PlayerBar() {
               <button
                 onClick={togglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-10 h-10 rounded-full bg-[#F7F4FF] hover:bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center transition shadow-lg shadow-violet-500/20"
+                className="w-10 h-10 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] flex items-center justify-center transition shadow-lg shadow-violet-500/30"
               >
                 {isBuffering ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -378,8 +391,8 @@ export function PlayerBar() {
                 )}
               </button>
               <button
-                onClick={nextTrack}
-                aria-label="Next track"
+                onClick={() => nextTrack(true)}
+                aria-label="Next song"
                 className="p-1.5 text-[#F7F4FF]/80 hover:text-white transition"
               >
                 <SkipForward className="w-5 h-5 fill-current" />
@@ -410,7 +423,7 @@ export function PlayerBar() {
                 step={0.5}
                 value={Math.min(currentTime, totalDuration)}
                 onChange={(e) => requestSeek(parseFloat(e.target.value))}
-                aria-label="Seek track position"
+                aria-label="Seek position"
                 className="sonora-range flex-1 h-1"
               />
               <span className="text-[11px] tabular-nums text-[#A196B5] w-10">
@@ -419,11 +432,11 @@ export function PlayerBar() {
             </div>
           </div>
 
-          {/* Right: Lyrics, Video, Fullscreen, Queue, Volume */}
+          {/* Right: Lyrics, Fullscreen, Queue, Volume */}
           <div className="flex items-center justify-end gap-1.5 lg:gap-2 w-[30%]">
             <button
               onClick={() => toggleLyricsOpen()}
-              title="Synchronized Lyrics"
+              title="Lyrics"
               aria-label="Toggle lyrics panel"
               className={`p-2 rounded-lg transition ${
                 lyricsOpen
@@ -435,19 +448,12 @@ export function PlayerBar() {
             </button>
 
             <button
-              onClick={() => openFullScreen('video')}
-              title={currentTrack.videoId ? 'Watch Official Music Video' : 'Video Mode'}
-              aria-label="Open video mode"
-              className={`p-2 rounded-lg transition relative ${
-                currentTrack.videoId
-                  ? 'text-[#F7F4FF] hover:text-[#A855F7] hover:bg-white/5'
-                  : 'text-[#A196B5]/50 hover:text-white hover:bg-white/5'
-              }`}
+              onClick={() => openFullScreen('player')}
+              title="Expand Theater Mode"
+              aria-label="Expand theater mode"
+              className="p-2 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5 transition"
             >
-              <Video className="w-4 h-4" />
-              {currentTrack.videoId && (
-                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-400" />
-              )}
+              <Maximize2 className="w-4 h-4" />
             </button>
 
             <button

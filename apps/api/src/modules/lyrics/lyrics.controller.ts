@@ -4,10 +4,11 @@ import {
   Post,
   Param,
   Body,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { LyricsFormat, Role, SubtitleFormat } from '@prisma/client';
+import { LyricsFormat, Role } from '@prisma/client';
 import { IsBoolean, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { LyricsService } from './lyrics.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -21,13 +22,9 @@ class SubmitLyricsDto {
   @IsOptional() @IsEnum(LyricsFormat) format?: LyricsFormat;
   @IsString() @MinLength(10) content: string;
   @IsOptional() @IsBoolean() isTranslation?: boolean;
-}
-
-class SubmitSubtitleDto {
-  @IsString() language: string;
-  @IsOptional() @IsString() label?: string;
-  @IsOptional() @IsEnum(SubtitleFormat) format?: SubtitleFormat;
-  @IsString() @MinLength(10) content: string;
+  @IsOptional() @IsString() titleHint?: string;
+  @IsOptional() @IsString() artistHint?: string;
+  @IsOptional() @IsString() licenseNote?: string;
 }
 
 class ReviewLyricsDto {
@@ -35,36 +32,29 @@ class ReviewLyricsDto {
   @IsOptional() @IsString() reviewNotes?: string;
 }
 
-@ApiTags('Lyrics & Subtitles')
+@ApiTags('Authorized Lyrics')
 @Controller('lyrics')
 export class LyricsController {
   constructor(private readonly lyricsService: LyricsService) {}
 
-  @Get('track/:trackId')
-  getTrackLyrics(@Param('trackId') trackId: string) {
-    return this.lyricsService.getTrackLyricsAndSubtitles(trackId);
+  @Get('video/:videoId')
+  getVideoLyrics(
+    @Param('videoId') videoId: string,
+    @Query('title') title?: string,
+    @Query('artist') artist?: string,
+  ) {
+    return this.lyricsService.getVideoLyrics(videoId, title, artist);
   }
 
-  @Post('track/:trackId')
+  @Post('video/:videoId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   submitLyrics(
     @CurrentUser() user: AuthUser,
-    @Param('trackId') trackId: string,
+    @Param('videoId') videoId: string,
     @Body() dto: SubmitLyricsDto,
   ) {
-    return this.lyricsService.submitLyrics(user, trackId, dto);
-  }
-
-  @Post('track/:trackId/subtitles')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  submitSubtitle(
-    @CurrentUser() user: AuthUser,
-    @Param('trackId') trackId: string,
-    @Body() dto: SubmitSubtitleDto,
-  ) {
-    return this.lyricsService.submitSubtitle(user, trackId, dto);
+    return this.lyricsService.submitLyrics(user, videoId, dto);
   }
 
   @Get('admin/queue')

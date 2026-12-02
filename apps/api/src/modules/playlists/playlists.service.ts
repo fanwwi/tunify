@@ -4,19 +4,34 @@ import {
   ForbiddenException,
   ConflictException,
 } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { Role, VideoContentType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
+import { YouTubeService } from '../youtube/youtube.service';
 import { PlaylistsGateway } from './playlists.gateway';
-import { TRACK_INCLUDE } from '../library/library.service';
 import { slugify } from '../../common/utils/slug.util';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+
+export interface AddPlaylistVideoDto {
+  videoId: string;
+  title?: string;
+  artist?: string;
+  channelId?: string;
+  channelTitle?: string;
+  thumbnailUrl?: string;
+  durationSec?: number;
+  genre?: string;
+  countryCode?: string;
+  language?: string;
+  contentType?: VideoContentType;
+}
 
 @Injectable()
 export class PlaylistsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly youtube: YouTubeService,
     private readonly gateway: PlaylistsGateway,
   ) {}
 
@@ -28,8 +43,13 @@ export class PlaylistsService {
         skip: (page - 1) * limit,
         take: limit,
         include: {
-          owner: { select: { id: true, profile: { select: { username: true, displayName: true, avatarUrl: true } } } },
-          _count: { select: { tracks: true, followers: true } },
+          owner: {
+            select: {
+              id: true,
+              profile: { select: { username: true, displayName: true, avatarUrl: true } },
+            },
+          },
+          _count: { select: { items: true, followers: true } },
         },
       }),
       this.prisma.playlist.count({ where: { isPublic: true } }),
@@ -53,10 +73,9 @@ export class PlaylistsService {
             profile: { select: { username: true, displayName: true, avatarUrl: true } },
           },
         },
-        tracks: {
+        items: {
           orderBy: { position: 'asc' },
           include: {
-            track: { include: TRACK_INCLUDE },
             addedBy: {
               select: {
                 id: true,
@@ -65,7 +84,7 @@ export class PlaylistsService {
             },
           },
         },
-        _count: { select: { followers: true, tracks: true } },
+        _count: { select: { followers: true, items: true } },
       },
     });
 
@@ -86,8 +105,40 @@ export class PlaylistsService {
       isFollowing = Boolean(f);
     }
 
+    const mappedItems = playlist.items.map((item) => ({
+      id: item.id,
+      position: item.position,
+      addedAt: item.addedAt,
+      addedBy: item.addedBy,
+      song: {
+        videoId: item.videoId,
+        title: item.titleRef,
+        rawTitle: item.titleRef,
+        artist: item.artistRef,
+        channelId: item.channelId || '',
+        channelTitle: item.channelTitle || item.artistRef,
+        thumbnailUrl:
+          item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+        durationSec: item.durationSec,
+        publishedAt: item.addedAt.toISOString(),
+        contentType: item.contentType,
+        contentTypeLabel: item.contentType.replace(/_/g, ' '),
+        verifiedOfficial:
+          item.contentType === VideoContentType.OFFICIAL_MUSIC_VIDEO ||
+          item.contentType === VideoContentType.OFFICIAL_AUDIO,
+        availability: 'AVAILABLE' as const,
+        embeddable: true,
+        youtubeUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+        genre: item.genre,
+        countryCode: item.countryCode,
+        language: item.language,
+        metadataFetchedAt: item.metadataRefreshedAt.toISOString(),
+      },
+    }));
+
     return {
       ...playlist,
+      items: mappedItems,
       isOwner: viewer?.id === playlist.ownerId,
       canEditTracks:
         Boolean(viewer) &&
@@ -118,7 +169,7 @@ export class PlaylistsService {
       },
       include: {
         owner: { select: { id: true, profile: { select: { username: true, displayName: true } } } },
-        _count: { select: { tracks: true, followers: true } },
+        _count: { select: { items: true, followers: true } },
       },
     });
   }
@@ -129,7 +180,7 @@ export class PlaylistsService {
     }
   }
 
-  private assertCanModifyTracks(
+  private assertCanModifyItems(
     playlist: { ownerId: string; isCollaborative: boolean },
     user: AuthUser,
   ) {
@@ -202,44 +253,70 @@ export class PlaylistsService {
     return { deleted: true };
   }
 
-  async addTrack(playlistId: string, trackId: string, user: AuthUser) {
+  async addItem(playlistId: string, dto: AddPlaylistVideoDto, user: AuthUser) {
     const playlist = await this.prisma.playlist.findUnique({ where: { id: playlistId } });
     if (!playlist) throw new NotFoundException('Playlist not found');
-    this.assertCanModifyTracks(playlist, user);
+    this.assertCanModifyItems(playlist, user);
 
-    const track = await this.prisma.track.findUnique({ where: { id: trackId } });
-    if (!track) throw new NotFoundException('Track not found');
-
-    const exists = await this.prisma.playlistTrack.findUnique({
-      where: { playlistId_trackId: { playlistId, trackId } },
+    const exists = await this.prisma.playlistItem.findUnique({
+      where: { playlistId_videoId: { playlistId, videoId: dto.videoId } },
     });
     if (exists) {
-      throw new ConflictException('Track is already in this playlist');
+      throw new ConflictException('Song is already in this playlist');
     }
 
-    const last = await this.prisma.playlistTrack.findFirst({
+    let titleRef = dto.title?.trim();
+    let artistRef = dto.artist?.trim();
+    let channelId = dto.channelId ?? null;
+    let channelTitle = dto.channelTitle ?? null;
+    let thumbnailUrl = dto.thumbnailUrl ?? `https://i.ytimg.com/vi/${dto.videoId}/hqdefault.jpg`;
+    let durationSec = dto.durationSec ?? 0;
+    let contentType = dto.contentType ?? VideoContentType.OTHER;
+
+    if ((!titleRef || !artistRef) && this.youtube.isConfigured()) {
+      const [live] = await this.youtube.getVideosByIds([dto.videoId]);
+      if (live) {
+        titleRef = titleRef || live.title;
+        artistRef = artistRef || live.artist;
+        channelId = channelId || live.channelId;
+        channelTitle = channelTitle || live.channelTitle;
+        thumbnailUrl = live.thumbnailUrl;
+        durationSec = live.durationSec;
+        contentType = live.contentType;
+      }
+    }
+
+    const last = await this.prisma.playlistItem.findFirst({
       where: { playlistId },
       orderBy: { position: 'desc' },
     });
 
-    const entry = await this.prisma.playlistTrack.create({
+    const entry = await this.prisma.playlistItem.create({
       data: {
         playlistId,
-        trackId,
+        videoId: dto.videoId,
         position: (last?.position ?? 0) + 1,
+        titleRef: titleRef || 'YouTube Track',
+        artistRef: artistRef || 'Unknown Artist',
+        channelId,
+        channelTitle,
+        thumbnailUrl,
+        durationSec,
+        genre: dto.genre ?? null,
+        countryCode: dto.countryCode ?? null,
+        language: dto.language ?? null,
+        contentType,
         addedById: user.id,
       },
       include: {
-        track: { include: TRACK_INCLUDE },
         addedBy: { select: { id: true, profile: { select: { username: true, displayName: true } } } },
       },
     });
 
-    // Automatically set playlist cover from first track if none set
-    if (!playlist.coverUrl && track.coverUrl) {
+    if (!playlist.coverUrl && thumbnailUrl) {
       await this.prisma.playlist.update({
         where: { id: playlistId },
-        data: { coverUrl: track.coverUrl },
+        data: { coverUrl: thumbnailUrl },
       });
     }
 
@@ -247,31 +324,31 @@ export class PlaylistsService {
     return entry;
   }
 
-  async removeTrack(playlistId: string, trackId: string, user: AuthUser) {
+  async removeItem(playlistId: string, videoId: string, user: AuthUser) {
     const playlist = await this.prisma.playlist.findUnique({ where: { id: playlistId } });
     if (!playlist) throw new NotFoundException('Playlist not found');
-    this.assertCanModifyTracks(playlist, user);
+    this.assertCanModifyItems(playlist, user);
 
-    await this.prisma.playlistTrack.deleteMany({ where: { playlistId, trackId } });
-    this.gateway.broadcastUpdate(playlistId, 'playlist:track_removed', { playlistId, trackId });
+    await this.prisma.playlistItem.deleteMany({ where: { playlistId, videoId } });
+    this.gateway.broadcastUpdate(playlistId, 'playlist:track_removed', { playlistId, videoId });
     return { removed: true };
   }
 
-  async reorderTracks(playlistId: string, trackIds: string[], user: AuthUser) {
+  async reorderItems(playlistId: string, videoIds: string[], user: AuthUser) {
     const playlist = await this.prisma.playlist.findUnique({ where: { id: playlistId } });
     if (!playlist) throw new NotFoundException('Playlist not found');
-    this.assertCanModifyTracks(playlist, user);
+    this.assertCanModifyItems(playlist, user);
 
     await this.prisma.$transaction(
-      trackIds.map((trackId, index) =>
-        this.prisma.playlistTrack.updateMany({
-          where: { playlistId, trackId },
+      videoIds.map((videoId, index) =>
+        this.prisma.playlistItem.updateMany({
+          where: { playlistId, videoId },
           data: { position: index + 1 },
         }),
       ),
     );
 
-    this.gateway.broadcastUpdate(playlistId, 'playlist:reordered', { playlistId, trackIds });
+    this.gateway.broadcastUpdate(playlistId, 'playlist:reordered', { playlistId, videoIds });
     return { reordered: true };
   }
 
