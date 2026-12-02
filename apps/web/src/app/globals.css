@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+:root {
+  --bg-primary: #090710;
+  --bg-secondary: #171020;
+  --bg-elevated: #1E162A;
+  --accent-primary: #7C3AED;
+  --accent-neon: #A855F7;
+  --accent-lavender: #D8B4FE;
+  --text-primary: #F7F4FF;
+  --text-secondary: #A196B5;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), var(--font-inter), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: #090710;
+  color: #F7F4FF;
+  min-height: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Hide scrollbars cleanly on horizontal carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle violet scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(168, 85, 247, 0.45);
+}
+
+/* Range slider styling */
+input[type="range"].sonora-range,
+input[type="range"].tunify-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].sonora-range::-webkit-slider-runnable-track,
+input[type="range"].tunify-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(216, 180, 254, 0.16);
+}
+input[type="range"].sonora-range::-webkit-slider-thumb,
+input[type="range"].tunify-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #F7F4FF;
+  margin-top: -4.5px;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.75);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+input[type="range"].sonora-range:hover::-webkit-slider-thumb,
+input[type="range"].tunify-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+  background: #D8B4FE;
+}
+
+/* Controlled TUNIFY Frequency Visualizer Keyframes */
+@keyframes freqWave1 {
+  0%, 100% { height: 24%; }
+  50% { height: 92%; }
+}
+@keyframes freqWave2 {
+  0%, 100% { height: 42%; }
+  45% { height: 100%; }
+  80% { height: 28%; }
+}
+@keyframes freqWave3 {
+  0%, 100% { height: 20%; }
+  35% { height: 86%; }
+  70% { height: 48%; }
+}
+@keyframes freqWave4 {
+  0%, 100% { height: 35%; }
+  55% { height: 96%; }
+}
+@keyframes freqWave5 {
+  0%, 100% { height: 26%; }
+  40% { height: 78%; }
+  75% { height: 32%; }
+}
+
+.animate-freq-1, .animate-eq-1 { animation: freqWave1 0.78s ease-in-out infinite; }
+.animate-freq-2, .animate-eq-2 { animation: freqWave2 0.62s ease-in-out infinite 0.12s; }
+.animate-freq-3, .animate-eq-3 { animation: freqWave3 0.86s ease-in-out infinite 0.24s; }
+.animate-freq-4 { animation: freqWave4 0.7s ease-in-out infinite 0.08s; }
+.animate-freq-5 { animation: freqWave5 0.9s ease-in-out infinite 0.2s; }
