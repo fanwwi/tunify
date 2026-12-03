@@ -132,6 +132,11 @@ export function YouTubePlayerHost() {
   const [apiReady, setApiReady] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
   const [inPip, setInPip] = useState(false);
+  const [fsSlotRect, setFsSlotRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
 
   const {
     currentSong,
@@ -807,7 +812,7 @@ export function YouTubePlayerHost() {
       } catch {
         // ignore
       }
-    }, 450);
+    }, 220);
     return () => clearInterval(interval);
   }, [playerReady, currentSong?.videoId]);
 
@@ -1053,27 +1058,111 @@ export function YouTubePlayerHost() {
     }).catch(() => {});
   }, [user?.id, currentSong?.videoId, volume, repeatMode, shuffle, smartShuffleMode]);
 
+  // Track exact bounding rect of FullScreenPlayer's video slot so the live YouTube iframe
+  // docks smoothly into the glowing left/theater stage without ever remounting!
+  useEffect(() => {
+    if (!fullScreenOpen || typeof window === 'undefined') {
+      setFsSlotRect(null);
+      return;
+    }
+
+    const findVisibleSlot = (): HTMLElement | null => {
+      const desktopSlot = document.getElementById('tunify-fullscreen-video-slot');
+      if (desktopSlot) {
+        const r = desktopSlot.getBoundingClientRect();
+        if (r.width > 40 && r.height > 40) return desktopSlot;
+      }
+      const mobileSlot = document.getElementById('tunify-fullscreen-video-slot-mobile');
+      if (mobileSlot) {
+        const r = mobileSlot.getBoundingClientRect();
+        if (r.width > 40 && r.height > 40) return mobileSlot;
+      }
+      return null;
+    };
+
+    let ro: ResizeObserver | null = null;
+    let observedEl: HTMLElement | null = null;
+
+    const measure = () => {
+      const el = findVisibleSlot();
+      if (ro && el !== observedEl) {
+        if (observedEl) ro.unobserve(observedEl);
+        if (el) ro.observe(el);
+        observedEl = el;
+      }
+      if (!el) {
+        setFsSlotRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setFsSlotRect((prev) => {
+        const top = Math.round(r.top);
+        const left = Math.round(r.left);
+        const width = Math.round(r.width);
+        if (prev && prev.top === top && prev.left === left && prev.width === width) {
+          return prev;
+        }
+        return { top, left, width };
+      });
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+    }
+
+    measure();
+    const raf = requestAnimationFrame(measure);
+    const t1 = window.setTimeout(measure, 100);
+    const t2 = window.setTimeout(measure, 280);
+
+    window.addEventListener('resize', measure);
+    window.addEventListener('tunify-fs-layout-change', measure);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('tunify-fs-layout-change', measure);
+    };
+  }, [fullScreenOpen, fullScreenTab, currentSong?.videoId]);
+
   if (!currentSong) return null;
 
   // Position smoothly: dedicated right sidebar block on desktop (lg+) so it NEVER overlaps tracks,
-  // compact small dock on mobile (< lg), or centered Theater / corner Lyrics mode.
+  // compact small dock on mobile (< lg), pixel-aligned FullScreen cinema slot, or corner Lyrics mode.
   // IMPORTANT: Always keep the official YouTube video genuinely visible and unobstructed
   // (never hidden, never display:none, never opacity:0!).
-  const isTheaterMode = fullScreenOpen && fullScreenTab === 'player';
-  const isLyricsCornerMode = fullScreenOpen && fullScreenTab === 'lyrics';
+  const isSlotDocked = Boolean(fullScreenOpen && fsSlotRect);
+  const isTheaterMode = fullScreenOpen && fullScreenTab === 'player' && !isSlotDocked;
+  const isLyricsCornerMode = fullScreenOpen && !isSlotDocked && fullScreenTab === 'lyrics';
   const isDedicatedRightPanel =
-    !isTheaterMode && !isLyricsCornerMode && !queueOpen && !lyricsOpen;
+    !fullScreenOpen && !queueOpen && !lyricsOpen;
 
-  const containerPositionClass = isTheaterMode
-    ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)] rounded-2xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
-    : isLyricsCornerMode
-      ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[164px] sm:w-[216px] rounded-xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
-      : isDedicatedRightPanel
-        ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
-        : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
+  const containerPositionClass = isSlotDocked
+    ? 'fixed z-[55] rounded-2xl bg-[#120A1E] border border-white/10 shadow-[0_24px_80px_-14px_rgba(168,85,247,0.55)] overflow-hidden'
+    : isTheaterMode
+      ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)] rounded-2xl bg-[#140D20] border border-white/10 shadow-[0_24px_80px_-14px_rgba(168,85,247,0.5)] overflow-hidden'
+      : isLyricsCornerMode
+        ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[164px] sm:w-[216px] rounded-xl bg-[#140D20] border border-white/10 shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
+        : isDedicatedRightPanel
+          ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
+          : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
+
+  const slotInlineStyle: React.CSSProperties | undefined = isSlotDocked && fsSlotRect
+    ? {
+        top: `${fsSlotRect.top}px`,
+        left: `${fsSlotRect.left}px`,
+        width: `${fsSlotRect.width}px`,
+      }
+    : undefined;
 
   return (
-    <div className={`${containerPositionClass} transition-all duration-300`}>
+    <div
+      style={slotInlineStyle}
+      className={`${containerPositionClass} transition-[top,left,width,border-radius,box-shadow] duration-300 ease-out`}
+    >
       {/* Compact Outer Header — Never overlays the YouTube video viewport */}
       <div
         className={`flex items-center justify-between gap-1.5 text-[10px] ${

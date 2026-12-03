@@ -130,8 +130,8 @@ export class LyricsService {
   }
 
   /**
-   * Submit authorized/licensed LRC or plain lyrics (Admins publish immediately;
-   * verified contributors enter moderation queue).
+   * Submit LRC or plain lyrics — published immediately for instant playback sync
+   * without requiring admin moderation approval.
    */
   async submitLyrics(
     user: AuthUser,
@@ -148,7 +148,7 @@ export class LyricsService {
     },
   ) {
     const content = dto.content.trim();
-    if (content.length < 10) {
+    if (content.length < 4) {
       throw new BadRequestException('Lyrics content is too short');
     }
 
@@ -164,7 +164,10 @@ export class LyricsService {
           : LyricsFormat.PLAIN);
 
     const isAdmin = user.role === Role.ADMIN;
-    const status = isAdmin ? ContentStatus.PUBLISHED : ContentStatus.PENDING_APPROVAL;
+    const status = ContentStatus.PUBLISHED;
+    const attribution =
+      dto.licenseNote?.trim() ||
+      (isAdmin ? 'Published via TUNIFY Editorial' : 'Synced lyrics on TUNIFY');
 
     const record = await this.prisma.videoLyrics.upsert({
       where: {
@@ -181,13 +184,15 @@ export class LyricsService {
         titleHint: dto.titleHint ?? undefined,
         artistHint: dto.artistHint ?? undefined,
         licenseNote: dto.licenseNote ?? undefined,
+        attribution,
+        sourceProvider: isAdmin ? 'tunify_authorized' : 'community_published',
         linesJson: parsed.lines.length
           ? (parsed.lines as unknown as Prisma.InputJsonValue)
           : Prisma.DbNull,
         status,
         submittedById: user.id,
-        reviewedById: isAdmin ? user.id : null,
-        reviewedAt: isAdmin ? new Date() : null,
+        reviewedById: user.id,
+        reviewedAt: new Date(),
       },
       create: {
         videoId,
@@ -201,17 +206,13 @@ export class LyricsService {
           ? (parsed.lines as unknown as Prisma.InputJsonValue)
           : undefined,
         isTranslation: Boolean(dto.isTranslation),
-        sourceProvider: isAdmin ? 'tunify_authorized' : 'community_pending_review',
-        attribution:
-          dto.licenseNote?.trim() ||
-          (isAdmin
-            ? 'Authorized lyrics published via TUNIFY Editorial'
-            : 'Submitted for rights & licensing verification'),
+        sourceProvider: isAdmin ? 'tunify_authorized' : 'community_published',
+        attribution,
         licenseNote: dto.licenseNote ?? null,
         status,
         submittedById: user.id,
-        reviewedById: isAdmin ? user.id : null,
-        reviewedAt: isAdmin ? new Date() : null,
+        reviewedById: user.id,
+        reviewedAt: new Date(),
       },
     });
 

@@ -20,7 +20,7 @@ class SubmitLyricsDto {
   @IsString() language: string;
   @IsOptional() @IsString() label?: string;
   @IsOptional() @IsEnum(LyricsFormat) format?: LyricsFormat;
-  @IsString() @MinLength(10) content: string;
+  @IsString() @MinLength(4) content: string;
   @IsOptional() @IsBoolean() isTranslation?: boolean;
   @IsOptional() @IsString() titleHint?: string;
   @IsOptional() @IsString() artistHint?: string;

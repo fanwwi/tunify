@@ -180,24 +180,32 @@ export default function SongDetailPage() {
         </div>
 
         {/* Dedicated Song Page Lyrics Section */}
-        <section className="rounded-3xl bg-[#171020] border border-white/[0.07] p-6 min-h-[420px] flex flex-col">
-          <div className="flex items-center justify-between mb-4">
+        <section className="relative overflow-hidden rounded-3xl bg-[#120B1F]/90 border border-white/[0.08] p-6 min-h-[480px] flex flex-col shadow-[0_0_70px_-28px_rgba(168,85,247,0.45)]">
+          <div
+            className="pointer-events-none absolute -top-28 right-0 w-80 h-80 rounded-full blur-[110px] opacity-30"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(168,85,247,0.75) 0%, rgba(236,72,153,0.3) 55%, transparent 78%)',
+            }}
+          />
+          <div className="relative z-10 flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-[#F7F4FF] flex items-center gap-2">
-              <Mic2 className="w-4 h-4 text-[#A855F7]" /> Lyrics &amp; Translations
+              <Mic2 className="w-4 h-4 text-[#C084FC]" /> Live Lyrics &amp; Translations
             </h2>
             <button
+              type="button"
               onClick={() => {
                 if (!isCurrent) playSong(song, [song], { type: 'song_page' });
                 openFullScreen('lyrics');
               }}
-              className="px-3.5 py-1.5 rounded-full bg-[#7C3AED]/20 hover:bg-[#7C3AED]/35 text-xs font-semibold text-[#D8B4FE] inline-flex items-center gap-1.5 transition"
+              className="px-4 py-1.5 rounded-full bg-gradient-to-r from-[#7C3AED]/30 to-[#A855F7]/30 hover:from-[#7C3AED]/50 hover:to-[#A855F7]/50 border border-[#A855F7]/30 text-xs font-semibold text-[#E9D5FF] inline-flex items-center gap-1.5 transition"
             >
-              <Maximize2 className="w-3.5 h-3.5" /> Fullscreen Lyrics
+              <Maximize2 className="w-3.5 h-3.5" /> Fullscreen Cinema
             </button>
           </div>
 
-          <div className="flex-1 min-h-0">
-            <LyricsPanel videoId={videoId} title={song.title} artist={song.artist} />
+          <div className="relative z-10 flex-1 min-h-0 max-h-[540px] flex flex-col">
+            <LyricsPanel videoId={videoId} title={song.title} artist={song.artist} variant="cinema" />
           </div>
         </section>
       </div>

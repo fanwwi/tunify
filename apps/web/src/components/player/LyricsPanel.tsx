@@ -1,53 +1,169 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Music2, Languages, RotateCcw, Maximize2, Plus, X } from 'lucide-react';
+import {
+  Languages,
+  RotateCcw,
+  Maximize2,
+  Plus,
+  X,
+  Sparkles,
+  Pencil,
+  Clock,
+  CheckCircle2,
+  Radio,
+} from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
-import { useLocaleStore } from '@/store/locale-store';
 import { apiFetch } from '@/lib/api';
-import { getFriendlyMessage } from '@/lib/error-handler';
 import { useToast } from '@/components/providers/ToastProvider';
-import type { VideoLyricsPayload } from '@/types';
+import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
+import type { SyncedLyricLine, VideoLyricsEntry, VideoLyricsPayload } from '@/types';
 
 const LANG_OPTIONS = [
-  { code: 'ky', label: 'Kyrgyz (Кыргызча)' },
-  { code: 'kk', label: 'Kazakh (Қазақша)' },
-  { code: 'ru', label: 'Russian (Русский)' },
+  { code: 'ky', label: 'Кыргызча' },
+  { code: 'kk', label: 'Қазақша' },
+  { code: 'ru', label: 'Русский' },
   { code: 'en', label: 'English' },
+  { code: 'tr', label: 'Türkçe' },
+  { code: 'uz', label: 'Oʻzbekcha' },
+  { code: 'ko', label: '한국어' },
+  { code: 'ja', label: '日本語' },
+  { code: 'es', label: 'Español' },
+  { code: 'fr', label: 'Français' },
 ];
+
+function formatLrcTimestamp(sec: number): string {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const rem = safe - mins * 60;
+  const wholeSec = Math.floor(rem);
+  const hundredths = Math.floor((rem - wholeSec) * 100);
+  return `[${String(mins).padStart(2, '0')}:${String(wholeSec).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}]`;
+}
+
+/**
+ * Generates smooth proportional line timings for plain-text lyrics so every song
+ * flows alive in rhythm even when the author did not include LRC timestamps.
+ */
+function buildAutoFlowLines(content: string, durationSec: number): SyncedLyricLine[] {
+  const rawLines = content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  if (rawLines.length === 0) return [];
+
+  const totalMs = Math.max(durationSec > 10 ? durationSec : 200, 30) * 1000;
+  const introMs = Math.min(Math.round(totalMs * 0.06), 14_000);
+  const outroMs = Math.min(Math.round(totalMs * 0.05), 12_000);
+  const usableMs = Math.max(totalMs - introMs - outroMs, rawLines.length * 1500);
+
+  const weights = rawLines.map((line) => Math.max(line.length, 14) + 12);
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  let cursor = introMs;
+  return rawLines.map((text, idx) => {
+    const span = Math.round((weights[idx] / totalWeight) * usableMs);
+    const timeMs = cursor;
+    const endMs = idx === rawLines.length - 1 ? totalMs - outroMs : cursor + span;
+    cursor = endMs;
+    return { timeMs, endMs, text };
+  });
+}
+
+function BeatDots({ playing }: { playing: boolean }) {
+  return (
+    <div
+      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/[0.045] backdrop-blur-md shadow-[0_0_24px_-8px_rgba(168,85,247,0.7)]"
+      aria-label="Instrumental beat"
+    >
+      <span
+        className={`w-2 h-2 rounded-full bg-[#D8B4FE] shadow-[0_0_12px_rgba(216,180,254,0.9)] animate-beat-dot-1 ${
+          playing ? '' : 'anim-paused'
+        }`}
+      />
+      <span
+        className={`w-2 h-2 rounded-full bg-[#A855F7] shadow-[0_0_12px_rgba(168,85,247,0.9)] animate-beat-dot-2 ${
+          playing ? '' : 'anim-paused'
+        }`}
+      />
+      <span
+        className={`w-2 h-2 rounded-full bg-[#D8B4FE] shadow-[0_0_12px_rgba(216,180,254,0.9)] animate-beat-dot-3 ${
+          playing ? '' : 'anim-paused'
+        }`}
+      />
+    </div>
+  );
+}
 
 export function LyricsPanel({
   videoId,
   title,
   artist,
   compact = false,
+  variant,
   onExpandFullScreen,
 }: {
   videoId: string;
   title?: string;
   artist?: string;
   compact?: boolean;
+  variant?: 'default' | 'cinema' | 'compact';
   onExpandFullScreen?: () => void;
 }) {
-  const { currentTime, requestSeek } = usePlayerStore();
+  const mode = variant || (compact ? 'compact' : 'default');
+  const isCinema = mode === 'cinema';
+  const isCompact = mode === 'compact';
+
+  const { currentSong, isPlaying, currentTime, duration, requestSeek } = usePlayerStore();
   const { user } = useAuthStore();
-  const locale = useLocaleStore((s) => s.locale);
   const { toast, notifyError } = useToast();
   const queryClient = useQueryClient();
 
   const [selectedLangId, setSelectedLangId] = useState<string>('');
   const [manualScroll, setManualScroll] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [submitLang, setSubmitLang] = useState('ky');
+  const [submitLang, setSubmitLang] = useState('ru');
   const [isTranslation, setIsTranslation] = useState(false);
   const [lyricsText, setLyricsText] = useState('');
-  const [licenseNote, setLicenseNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const manualScrollTimerRef = useRef<number | null>(null);
+
+  const isThisTrackActive = currentSong?.videoId === videoId;
+  const isThisTrackPlaying = isThisTrackActive && isPlaying;
+  const trackDurationSec =
+    (isThisTrackActive ? duration || currentSong?.durationSec : 0) || 200;
+
+  // Smooth 60fps interpolated playback clock for liquid rhythm sync
+  const syncBaseTimeRef = useRef<number>(isThisTrackActive ? currentTime * 1000 : 0);
+  const syncBasePerfRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0);
+  const [smoothMs, setSmoothMs] = useState<number>(isThisTrackActive ? currentTime * 1000 : 0);
+
+  useEffect(() => {
+    const nextMs = isThisTrackActive ? currentTime * 1000 : 0;
+    syncBaseTimeRef.current = nextMs;
+    syncBasePerfRef.current = performance.now();
+    setSmoothMs(nextMs);
+  }, [currentTime, isThisTrackActive, videoId]);
+
+  useEffect(() => {
+    if (!isThisTrackPlaying) return;
+    let rafId = 0;
+    const tick = (now: number) => {
+      const elapsed = Math.min(Math.max(0, now - syncBasePerfRef.current), 1400);
+      setSmoothMs(syncBaseTimeRef.current + elapsed);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isThisTrackPlaying]);
 
   const queryParams = new URLSearchParams();
   if (title) queryParams.set('title', title);
@@ -67,7 +183,15 @@ export function LyricsPanel({
     setManualScroll(false);
   }, [videoId]);
 
-  const activeEntry = useMemo(() => {
+  useEffect(() => {
+    return () => {
+      if (manualScrollTimerRef.current) {
+        window.clearTimeout(manualScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const activeEntry: VideoLyricsEntry | null = useMemo(() => {
     if (!data?.lyrics?.length) return null;
     if (selectedLangId) {
       return data.lyrics.find((l) => l.id === selectedLangId) || data.lyrics[0];
@@ -75,35 +199,124 @@ export function LyricsPanel({
     return data.lyrics[0];
   }, [data, selectedLangId]);
 
-  const currentMs = Math.round(currentTime * 1000);
+  const hasExactTimestamps = Boolean(activeEntry && activeEntry.lines.length > 0);
+
+  const effectiveLines: SyncedLyricLine[] = useMemo(() => {
+    if (!activeEntry) return [];
+    if (activeEntry.lines.length > 0) return activeEntry.lines;
+    return buildAutoFlowLines(activeEntry.content, trackDurationSec);
+  }, [activeEntry, trackDurationSec]);
 
   const activeLineIndex = useMemo(() => {
-    if (!activeEntry?.lines?.length) return -1;
+    if (!effectiveLines.length || !isThisTrackActive) return -1;
     let idx = -1;
-    for (let i = 0; i < activeEntry.lines.length; i++) {
-      if (currentMs >= activeEntry.lines[i].timeMs) {
+    for (let i = 0; i < effectiveLines.length; i++) {
+      if (smoothMs >= effectiveLines[i].timeMs) {
         idx = i;
       } else {
         break;
       }
     }
     return idx;
-  }, [activeEntry, currentMs]);
+  }, [effectiveLines, isThisTrackActive, smoothMs]);
 
+  const activeLineProgressPct = useMemo(() => {
+    if (activeLineIndex < 0 || !effectiveLines[activeLineIndex]) return 100;
+    const line = effectiveLines[activeLineIndex];
+    const nextLine = effectiveLines[activeLineIndex + 1];
+    const startMs = line.timeMs;
+    const endMs =
+      line.endMs && line.endMs > startMs
+        ? line.endMs
+        : nextLine && nextLine.timeMs > startMs
+          ? nextLine.timeMs
+          : startMs + 4200;
+    const span = Math.max(endMs - startMs, 600);
+    const pct = ((smoothMs - startMs) / span) * 100;
+    return Math.min(100, Math.max(8, pct));
+  }, [activeLineIndex, effectiveLines, smoothMs]);
+
+  // Show glowing beat dots before the first line starts or during long instrumental breaks
+  const showIntroBeat =
+    isThisTrackActive &&
+    effectiveLines.length > 0 &&
+    activeLineIndex === -1 &&
+    smoothMs < effectiveLines[0].timeMs;
+
+  const isLongInstrumentalGap = useMemo(() => {
+    if (!isThisTrackActive || activeLineIndex < 0) return false;
+    const cur = effectiveLines[activeLineIndex];
+    const next = effectiveLines[activeLineIndex + 1];
+    if (!cur || !next) return false;
+    const gap = next.timeMs - cur.timeMs;
+    return gap >= 8000 && smoothMs - cur.timeMs >= 4500;
+  }, [isThisTrackActive, activeLineIndex, effectiveLines, smoothMs]);
+
+  // Smoothly keep the active line centered inside the lyrics container
   useEffect(() => {
-    if (manualScroll || activeLineIndex < 0 || !activeLineRef.current) return;
-    activeLineRef.current.scrollIntoView({
+    if (manualScroll || activeLineIndex < 0 || !activeLineRef.current || !containerRef.current) {
+      return;
+    }
+    const container = containerRef.current;
+    const el = activeLineRef.current;
+    const targetTop =
+      el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+    container.scrollTo({
+      top: Math.max(0, targetTop),
       behavior: 'smooth',
-      block: 'center',
     });
   }, [activeLineIndex, manualScroll]);
+
+  const handleManualScroll = () => {
+    setManualScroll(true);
+    if (manualScrollTimerRef.current) {
+      window.clearTimeout(manualScrollTimerRef.current);
+    }
+    // Automatically re-engage live sync after 7 seconds of idle browsing
+    manualScrollTimerRef.current = window.setTimeout(() => {
+      setManualScroll(false);
+    }, 7000);
+  };
+
+  const openAddModal = (prefill?: VideoLyricsEntry | null) => {
+    if (prefill) {
+      setSubmitLang(prefill.language || 'ru');
+      setIsTranslation(Boolean(prefill.isTranslation));
+      setLyricsText(prefill.content || '');
+    } else {
+      setIsTranslation(false);
+      setLyricsText('');
+    }
+    setShowSubmitModal(true);
+  };
+
+  const handleInsertCurrentTimestamp = () => {
+    const stamp = `${formatLrcTimestamp(isThisTrackActive ? currentTime : 0)} `;
+    const el = textareaRef.current;
+    if (!el) {
+      setLyricsText((prev) => `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}${stamp}`);
+      return;
+    }
+    const start = el.selectionStart ?? lyricsText.length;
+    const end = el.selectionEnd ?? lyricsText.length;
+    const before = lyricsText.slice(0, start);
+    const after = lyricsText.slice(end);
+    const prefix = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+    const updated = `${before}${prefix}${stamp}${after}`;
+    setLyricsText(updated);
+    const nextCursor = before.length + prefix.length + stamp.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
 
   const handleSubmitLyrics = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lyricsText.trim()) return;
     setSubmitting(true);
     try {
-      await apiFetch(`/lyrics/video/${videoId}`, {
+      const saved = await apiFetch<{ id?: string }>(`/lyrics/video/${videoId}`, {
         method: 'POST',
         body: JSON.stringify({
           language: submitLang,
@@ -111,18 +324,16 @@ export function LyricsPanel({
           isTranslation,
           titleHint: title,
           artistHint: artist,
-          licenseNote: licenseNote.trim() || undefined,
         }),
       });
-      toast(
-        user?.role === 'ADMIN'
-          ? 'Authorized lyrics published!'
-          : 'Lyrics submitted for licensing verification.',
-        'success',
-      );
+      toast('Lyrics published live!', 'success');
       setShowSubmitModal(false);
       setLyricsText('');
-      queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
+      await queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
+      if (saved?.id) {
+        setSelectedLangId(saved.id);
+      }
+      setManualScroll(false);
     } catch (err) {
       notifyError(err, 'lyrics');
     } finally {
@@ -132,89 +343,111 @@ export function LyricsPanel({
 
   const renderSubmitModal = () =>
     showSubmitModal && (
-      <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-        <div className="w-full max-w-lg rounded-2xl bg-[#171020] border border-white/10 p-5 space-y-4">
-          <div className="flex items-center justify-between">
+      <div
+        className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+        onClick={() => setShowSubmitModal(false)}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-lg rounded-3xl bg-[#140D22]/95 border border-white/10 p-5 sm:p-6 space-y-4 shadow-[0_24px_80px_-12px_rgba(124,58,237,0.55)]"
+        >
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-[#F7F4FF]">Submit Authorized Lyrics (LRC / Plain)</h3>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold mb-1.5">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>Publishes instantly</span>
+              </div>
+              <h3 className="text-base font-bold text-[#F7F4FF]">
+                {activeEntry ? 'Add or Update Lyrics' : 'Add Live Lyrics'}
+              </h3>
               <p className="text-[11px] text-[#A196B5] mt-0.5">
-                Supports Kyrgyz, Kazakh, Russian &amp; English with optional LRC timestamps (`[00:12.40]`).
+                Paste plain text or LRC timestamps (<code className="text-[#D8B4FE]">[00:12.40]</code>). Syncs automatically with the song.
               </p>
             </div>
-            <button onClick={() => setShowSubmitModal(false)} className="text-[#A196B5] hover:text-white">
+            <button
+              type="button"
+              onClick={() => setShowSubmitModal(false)}
+              className="p-1.5 rounded-full text-[#A196B5] hover:text-white hover:bg-white/10 transition"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <form onSubmit={handleSubmitLyrics} className="space-y-3">
+
+          <form onSubmit={handleSubmitLyrics} className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-[#A196B5] mb-1">Language</label>
+                <label className="block text-[11px] font-medium text-[#A196B5] mb-1">
+                  Language
+                </label>
                 <select
                   value={submitLang}
                   onChange={(e) => setSubmitLang(e.target.value)}
-                  className="w-full rounded-xl bg-[#090710] border border-white/10 px-3 py-2 text-xs text-[#F7F4FF]"
+                  className="w-full rounded-xl bg-white/[0.05] border border-white/10 px-3 py-2 text-xs text-[#F7F4FF] focus:outline-none focus:border-[#A855F7]/60"
                 >
                   {LANG_OPTIONS.map((l) => (
-                    <option key={l.code} value={l.code}>
+                    <option key={l.code} value={l.code} className="bg-[#140D22]">
                       {l.label}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="flex items-end">
-                <label className="flex items-center gap-2 text-xs text-[#D8B4FE] cursor-pointer pb-2">
+                <label className="flex items-center gap-2 text-xs text-[#D8B4FE] cursor-pointer pb-2 select-none">
                   <input
                     type="checkbox"
                     checked={isTranslation}
                     onChange={(e) => setIsTranslation(e.target.checked)}
-                    className="accent-[#7C3AED]"
+                    className="accent-[#A855F7] rounded"
                   />
-                  Mark as translation
+                  <span>Translation</span>
                 </label>
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#A196B5] mb-1">
-                Lyrics Content (LRC timestamps supported)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="text-[11px] font-medium text-[#A196B5]">
+                  Lyrics Text
+                </label>
+                {isThisTrackActive && (
+                  <button
+                    type="button"
+                    onClick={handleInsertCurrentTimestamp}
+                    className="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 hover:bg-[#7C3AED]/40 text-[10px] font-semibold text-[#E9D5FF] inline-flex items-center gap-1 transition"
+                  >
+                    <Clock className="w-3 h-3" />
+                    <span>Stamp {formatLrcTimestamp(currentTime)}</span>
+                  </button>
+                )}
+              </div>
               <textarea
-                rows={7}
+                ref={textareaRef}
+                rows={9}
                 value={lyricsText}
                 onChange={(e) => setLyricsText(e.target.value)}
-                placeholder={'[00:10.00] First line of authorized lyrics\n[00:15.50] Second synchronized line...'}
-                className="w-full rounded-xl bg-[#090710] border border-white/10 p-3 text-xs text-[#F7F4FF] font-mono"
+                placeholder={
+                  '[00:12.40] Первая строка в ритм музыке...\n[00:17.20] Вторая строка с живой подсветкой...\n\n(Можно вставить и обычный текст без таймкодов — он тоже оживёт в ритм треку)'
+                }
+                className="w-full rounded-2xl bg-[#090710]/90 border border-white/10 p-3.5 text-xs text-[#F7F4FF] placeholder-[#A196B5]/45 font-mono leading-relaxed focus:outline-none focus:border-[#A855F7]/60 resize-y"
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] text-[#A196B5] mb-1">
-                Rights / Attribution Note
-              </label>
-              <input
-                type="text"
-                value={licenseNote}
-                onChange={(e) => setLicenseNote(e.target.value)}
-                placeholder="e.g. Authorized by rights holder / Creative Commons / Public Domain"
-                className="w-full rounded-xl bg-[#090710] border border-white/10 px-3 py-2 text-xs text-[#F7F4FF]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowSubmitModal(false)}
-                className="px-4 py-2 rounded-xl text-xs text-[#A196B5] hover:text-white"
+                className="px-4 py-2 rounded-full text-xs font-medium text-[#A196B5] hover:text-white transition"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold text-white transition"
+                className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] hover:brightness-110 text-xs font-semibold text-white transition tunify-btn-glow disabled:opacity-60 inline-flex items-center gap-1.5"
               >
-                {submitting ? 'Submitting...' : 'Save Lyrics'}
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{submitting ? 'Publishing...' : 'Publish Lyrics'}</span>
               </button>
             </div>
           </form>
@@ -224,8 +457,11 @@ export function LyricsPanel({
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center py-16 text-sm text-[#A196B5]">
-        Loading authorized lyrics...
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
+        <BeatDots playing />
+        <p className="text-xs font-medium text-[#A196B5]/80 tracking-wide">
+          Syncing lyrics...
+        </p>
       </div>
     );
   }
@@ -233,81 +469,137 @@ export function LyricsPanel({
   if (!activeEntry) {
     return (
       <>
-        <div className="flex-1 flex flex-col items-center justify-center py-12 px-6 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-white/[0.05] border border-white/10 flex items-center justify-center mb-4">
-            <Music2 className="w-6 h-6 text-[#A855F7]/80" />
+        <div className="flex-1 flex flex-col items-center justify-center py-10 px-6 text-center relative">
+          {/* Ambient glow orb behind empty state */}
+          <div
+            className={`pointer-events-none w-44 h-44 rounded-full blur-[70px] opacity-35 absolute ${
+              isThisTrackPlaying ? 'animate-rhythm-halo' : ''
+            }`}
+            style={{
+              background:
+                'radial-gradient(circle, rgba(168,85,247,0.85) 0%, rgba(236,72,153,0.35) 55%, transparent 75%)',
+            }}
+          />
+
+          <div className="relative z-10 flex flex-col items-center max-w-sm">
+            <div className="w-16 h-16 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/10 flex items-center justify-center mb-4 shadow-[0_0_36px_-8px_rgba(168,85,247,0.65)]">
+              <FrequencyVisualizer playing={isThisTrackPlaying} bars={5} height={24} />
+            </div>
+
+            <p className="text-lg sm:text-xl font-bold text-[#F7F4FF] tracking-tight">
+              No lyrics yet for this track
+            </p>
+            <p className="text-xs sm:text-sm text-[#A196B5] mt-2 leading-relaxed">
+              Add lyrics with or without LRC timestamps — they publish immediately and flow live in rhythm with the music.
+            </p>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={() => openAddModal(null)}
+                className="mt-5 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] hover:brightness-110 text-xs font-semibold text-white inline-flex items-center gap-2 transition tunify-btn-glow"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Add Lyrics Instantly</span>
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                className="mt-5 px-5 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-[#E9D5FF] inline-flex items-center gap-2 transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Sign in to add lyrics</span>
+              </Link>
+            )}
           </div>
-          <p className="text-base font-semibold text-[#F7F4FF]">
-            {getFriendlyMessage('lyrics_unavailable', locale)}
-          </p>
-          <p className="text-xs text-[#A196B5] mt-1.5 max-w-xs leading-relaxed">
-            TUNIFY only displays licensed or rights-holder-authorized lyrics (supporting Kyrgyz,
-            Kazakh, Russian, and English with LRC sync).
-          </p>
-          {user && (
-            <button
-              onClick={() => setShowSubmitModal(true)}
-              className="mt-4 px-3.5 py-2 rounded-xl bg-[#7C3AED]/20 hover:bg-[#7C3AED]/30 border border-[#7C3AED]/40 text-xs font-medium text-[#D8B4FE] inline-flex items-center gap-1.5 transition"
-            >
-              <Plus className="w-3.5 h-3.5" /> Submit Authorized Lyrics
-            </button>
-          )}
         </div>
         {renderSubmitModal()}
       </>
     );
   }
 
-  const isSynced = activeEntry.lines.length > 0;
-
   return (
     <>
       <div className="flex flex-col h-full min-h-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-white/[0.07]">
+        {/* Sleek Top Control Strip */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            isCinema ? 'pb-3 px-1' : 'pb-3 mb-1 border-b border-white/[0.07]'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-1.5">
-            <Languages className="w-3.5 h-3.5 text-[#A855F7] mr-1" />
-            {data?.lyrics.map((entry) => (
-              <button
-                key={entry.id}
-                onClick={() => {
-                  setSelectedLangId(entry.id);
-                  setManualScroll(false);
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition ${
-                  activeEntry.id === entry.id
-                    ? 'bg-[#7C3AED] text-[#F7F4FF]'
-                    : 'bg-white/[0.06] text-[#A196B5] hover:text-white'
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] text-[10px] font-semibold uppercase tracking-wider text-[#D8B4FE]">
+              <Radio
+                className={`w-3 h-3 ${
+                  isThisTrackPlaying ? 'text-[#A855F7] animate-pulse' : 'text-[#A196B5]'
                 }`}
-              >
-                {entry.label}
-                {entry.isTranslation ? ' • Translation' : ''}
-              </button>
-            ))}
+              />
+              <span>{hasExactTimestamps ? 'Live Sync' : 'Auto Flow'}</span>
+            </span>
+
+            {data?.lyrics && data.lyrics.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <Languages className="w-3.5 h-3.5 text-[#A196B5] ml-1" />
+                {data.lyrics.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLangId(entry.id);
+                      setManualScroll(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition ${
+                      activeEntry.id === entry.id
+                        ? 'bg-[#7C3AED] text-[#F7F4FF] shadow-[0_0_18px_-4px_rgba(168,85,247,0.8)]'
+                        : 'bg-white/[0.06] text-[#A196B5] hover:text-white'
+                    }`}
+                  >
+                    {entry.label}
+                    {entry.isTranslation ? ' · TR' : ''}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {manualScroll && isSynced && (
+          <div className="flex items-center gap-1">
+            {manualScroll && isThisTrackActive && (
               <button
+                type="button"
                 onClick={() => setManualScroll(false)}
-                className="px-2.5 py-1 rounded-full bg-[#7C3AED]/20 text-[#A855F7] text-[11px] font-medium flex items-center gap-1"
+                className="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 hover:bg-[#7C3AED]/40 text-[#E9D5FF] text-[11px] font-semibold inline-flex items-center gap-1 transition"
               >
-                <RotateCcw className="w-3 h-3" /> Sync
+                <RotateCcw className="w-3 h-3" />
+                <span>Sync</span>
               </button>
             )}
             {user && (
-              <button
-                onClick={() => setShowSubmitModal(true)}
-                title="Add translation or language"
-                className="p-1.5 rounded-lg text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/10 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAddModal(activeEntry)}
+                  title="Edit lyrics"
+                  className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-[#D8B4FE] inline-flex items-center gap-1 transition"
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span className="hidden sm:inline">Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAddModal(null)}
+                  title="Add another language"
+                  className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#A196B5] hover:text-[#F7F4FF] transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </>
             )}
             {onExpandFullScreen && (
               <button
+                type="button"
                 onClick={onExpandFullScreen}
                 title="Fullscreen Lyrics"
-                className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/10 transition"
+                className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#A196B5] hover:text-white transition"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
               </button>
@@ -315,70 +607,144 @@ export function LyricsPanel({
           </div>
         </div>
 
+        {/* Living Lyrics Scroll Stage */}
         <div
           ref={containerRef}
-          onWheel={() => setManualScroll(true)}
-          onTouchMove={() => setManualScroll(true)}
-          className="flex-1 overflow-y-auto space-y-3 py-6 pr-2 scroll-smooth"
+          onWheel={handleManualScroll}
+          onTouchMove={handleManualScroll}
+          className={`relative flex-1 overflow-y-auto no-scrollbar lyrics-fade-mask scroll-smooth ${
+            isCinema
+              ? 'space-y-5 py-24 px-2 sm:px-4'
+              : isCompact
+                ? 'space-y-3 py-10 px-1'
+                : 'space-y-4 py-14 px-2'
+          }`}
         >
-          {isSynced ? (
-            activeEntry.lines.map((line, idx) => {
-              const isActive = idx === activeLineIndex;
-              const isPast = idx < activeLineIndex;
-              return (
-                <button
-                  key={`${line.timeMs}-${idx}`}
-                  ref={isActive ? activeLineRef : null}
-                  onClick={() => {
-                    requestSeek(line.timeMs / 1000);
-                    setManualScroll(false);
-                  }}
-                  className={`block w-full text-left transition-all duration-300 leading-snug rounded-xl px-2 py-1 hover:bg-white/[0.04] ${
-                    compact ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl md:text-3xl'
-                  } ${
-                    isActive
-                      ? 'text-[#F7F4FF] font-bold scale-[1.01] origin-left'
-                      : isPast
-                        ? 'text-[#A196B5]/55 font-medium'
-                        : 'text-[#A196B5]/85 font-medium'
-                  }`}
-                >
-                  {line.words && line.words.length > 0 && isActive ? (
-                    <span className="inline-flex flex-wrap gap-x-1.5">
-                      {line.words.map((w, wi) => (
-                        <span
-                          key={wi}
-                          className={
-                            currentMs >= w.startMs
-                              ? 'text-[#A855F7] transition-colors'
-                              : 'text-[#F7F4FF]/60'
-                          }
-                        >
-                          {w.text}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    line.text
-                  )}
-                </button>
-              );
-            })
-          ) : (
-            <div
-              className={`whitespace-pre-line leading-relaxed text-[#F7F4FF]/90 ${
-                compact ? 'text-sm' : 'text-lg sm:text-xl'
-              }`}
-            >
-              {activeEntry.content}
+          {showIntroBeat && (
+            <div className="pb-2">
+              <BeatDots playing={isThisTrackPlaying} />
             </div>
           )}
 
-          <p className="pt-8 text-[11px] text-[#A196B5]/70 border-t border-white/[0.06]">
-            {activeEntry.attribution}
-          </p>
+          {effectiveLines.map((line, idx) => {
+            const isActive = idx === activeLineIndex;
+            const isPast = activeLineIndex >= 0 && idx < activeLineIndex;
+            const distance = activeLineIndex >= 0 ? Math.abs(idx - activeLineIndex) : 0;
+
+            const sizeClass = isCinema
+              ? 'text-2xl sm:text-3xl xl:text-[34px] leading-[1.3]'
+              : isCompact
+                ? 'text-base sm:text-lg leading-snug'
+                : 'text-xl sm:text-2xl leading-snug';
+
+            let visualStateClass = 'text-[#E9D5FF]/70 font-semibold';
+            if (isActive) {
+              visualStateClass = `font-extrabold tracking-tight scale-[1.025] origin-left ${
+                isThisTrackPlaying ? 'animate-lyric-glow' : ''
+              }`;
+            } else if (activeLineIndex < 0) {
+              visualStateClass = 'text-[#F7F4FF]/80 hover:text-[#FFFFFF] font-semibold';
+            } else if (distance === 1) {
+              visualStateClass = isPast
+                ? 'text-[#C4B5FD]/45 hover:text-[#F7F4FF]/90 font-semibold'
+                : 'text-[#E9D5FF]/62 hover:text-[#F7F4FF] font-semibold';
+            } else if (distance === 2) {
+              visualStateClass = `text-[#B8A8D4]/32 hover:text-[#F7F4FF]/90 hover:blur-none font-medium ${
+                isCinema ? 'blur-[0.45px]' : ''
+              }`;
+            } else {
+              visualStateClass = `text-[#A196B5]/22 hover:text-[#F7F4FF]/85 hover:blur-none font-medium ${
+                isCinema ? 'blur-[1px]' : ''
+              }`;
+            }
+
+            const hasWords = Boolean(line.words && line.words.length > 0);
+
+            return (
+              <React.Fragment key={`${line.timeMs}-${idx}`}>
+                <button
+                  type="button"
+                  ref={isActive ? activeLineRef : null}
+                  onClick={() => {
+                    if (isThisTrackActive) {
+                      requestSeek(line.timeMs / 1000);
+                      setManualScroll(false);
+                    }
+                  }}
+                  className={`group relative block w-full text-left transition-all duration-500 ease-out rounded-2xl px-3 py-1.5 hover:bg-white/[0.045] ${sizeClass} ${visualStateClass}`}
+                >
+                  {/* Subtle glowing rhythm indicator bar on active line */}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-[#E9D5FF] via-[#A855F7] to-[#EC4899] shadow-[0_0_14px_rgba(192,132,252,0.95)] ${
+                        isThisTrackPlaying ? 'animate-rhythm-halo' : ''
+                      }`}
+                    />
+                  )}
+
+                  <span className={isActive ? 'block pl-2.5' : 'block'}>
+                    {hasWords && isActive ? (
+                      <span className="inline-flex flex-wrap gap-x-2">
+                        {line.words!.map((w, wi) => {
+                          const wordActive = smoothMs >= w.startMs;
+                          const wordCurrent =
+                            wordActive && (w.endMs ? smoothMs <= w.endMs + 120 : true);
+                          return (
+                            <span
+                              key={wi}
+                              className={`inline-block transition-all duration-200 ${
+                                wordActive
+                                  ? `text-[#FFFFFF] ${wordCurrent ? '-translate-y-[1px]' : ''}`
+                                  : 'text-[#F7F4FF]/40'
+                              }`}
+                              style={
+                                wordActive
+                                  ? {
+                                      textShadow:
+                                        '0 0 22px rgba(216,180,254,0.85), 0 0 40px rgba(168,85,247,0.55)',
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {w.text}
+                            </span>
+                          );
+                        })}
+                      </span>
+                    ) : isActive ? (
+                      <span
+                        className="lyric-active-sweep"
+                        style={
+                          {
+                            '--lyric-progress': `${activeLineProgressPct.toFixed(1)}%`,
+                          } as React.CSSProperties
+                        }
+                      >
+                        {line.text}
+                      </span>
+                    ) : (
+                      line.text
+                    )}
+                  </span>
+                </button>
+
+                {isActive && isLongInstrumentalGap && (
+                  <div className="pl-3 pt-1">
+                    <BeatDots playing={isThisTrackPlaying} />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
+
+          <div className="pt-10 px-3 flex items-center justify-between gap-2 text-[11px] text-[#A196B5]/55">
+            <span>{activeEntry.attribution || 'TUNIFY Live Lyrics'}</span>
+            <span>{activeEntry.label}</span>
+          </div>
         </div>
       </div>
+
       {renderSubmitModal()}
     </>
   );

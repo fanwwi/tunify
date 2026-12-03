@@ -171,11 +171,22 @@ export function PlayerBar() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 380, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-            className="hidden md:flex fixed top-0 right-0 bottom-20 z-30 w-96 bg-[#171020]/98 border-l border-white/[0.08] backdrop-blur-2xl flex-col p-5"
+            className="hidden md:flex fixed top-0 right-0 bottom-20 z-30 w-96 bg-[#110A1E]/95 border-l border-white/[0.08] backdrop-blur-2xl flex-col p-5 overflow-hidden shadow-[-20px_0_60px_-24px_rgba(168,85,247,0.45)]"
           >
-            <div className="flex items-center justify-between mb-3">
+            {/* Subtle ambient cover-art glow inside lyrics drawer */}
+            <div
+              className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full blur-[95px] opacity-30"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(168,85,247,0.75) 0%, rgba(236,72,153,0.3) 55%, transparent 78%)',
+              }}
+            />
+            <div className="relative z-10 flex items-center justify-between mb-3">
               <div className="min-w-0">
-                <h2 className="font-bold text-sm text-[#F7F4FF]">Lyrics</h2>
+                <h2 className="font-bold text-sm text-[#F7F4FF] flex items-center gap-1.5">
+                  <Mic2 className="w-3.5 h-3.5 text-[#C084FC]" />
+                  <span>Live Lyrics</span>
+                </h2>
                 <p className="text-xs text-[#A196B5] truncate max-w-[260px]">
                   {currentSong.title} — {currentSong.artist}
                 </p>
@@ -187,12 +198,12 @@ export function PlayerBar() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 min-h-0">
+            <div className="relative z-10 flex-1 min-h-0">
               <LyricsPanel
                 videoId={currentSong.videoId}
                 title={currentSong.title}
                 artist={currentSong.artist}
-                compact
+                variant="compact"
                 onExpandFullScreen={() => {
                   toggleLyricsOpen(false);
                   openFullScreen('lyrics');
