@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Play } from 'lucide-react';
 import { TunifyWordmark } from '@/components/brand/TunifyBrand';
+import { getDefaultRouteForRole } from '@/lib/auth-routing';
 import { useAuthStore } from '@/store/auth-store';
 
 export default function LandingPage() {
@@ -27,10 +28,10 @@ export default function LandingPage() {
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {user ? (
             <Link
-              href="/home"
+              href={getDefaultRouteForRole(user.role)}
               className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-xs font-semibold leading-none text-white transition tunify-btn-glow inline-flex items-center whitespace-nowrap"
             >
-              Open TUNIFY
+              {user.role === 'ADMIN' ? 'Open Admin' : 'Open TUNIFY'}
             </Link>
           ) : (
             <>

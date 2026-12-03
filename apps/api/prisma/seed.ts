@@ -11,14 +11,22 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('[TUNIFY 5.0 SEED] Ensuring default accounts exist...');
 
-  const adminPasswordHash = await bcrypt.hash('Admin1234!', 12);
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@sonora.app').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || 'admin11@sonora.app';
+  const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
   await prisma.user.upsert({
-    where: { email: 'admin@sonora.app' },
-    update: {},
-    create: {
-      email: 'admin@sonora.app',
+    where: { email: adminEmail },
+    update: {
       passwordHash: adminPasswordHash,
       role: Role.ADMIN,
+      isActive: true,
+      emailVerified: true,
+    },
+    create: {
+      email: adminEmail,
+      passwordHash: adminPasswordHash,
+      role: Role.ADMIN,
+      isActive: true,
       emailVerified: true,
       profile: {
         create: {

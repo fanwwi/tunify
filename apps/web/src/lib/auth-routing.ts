@@ -7,17 +7,26 @@ export function getDefaultRouteForRole(role?: Role | null): string {
 }
 
 export function resolvePostLoginRoute(role: Role, nextParam?: string | null): string {
-  if (
+  const isSafeNext = Boolean(
     nextParam &&
-    nextParam.startsWith('/') &&
-    !nextParam.startsWith('//') &&
-    !nextParam.startsWith('/login') &&
-    !nextParam.startsWith('/register')
-  ) {
-    if (nextParam.startsWith('/admin') && role !== 'ADMIN') {
+      nextParam.startsWith('/') &&
+      !nextParam.startsWith('//') &&
+      !nextParam.startsWith('/login') &&
+      !nextParam.startsWith('/register'),
+  );
+
+  if (role === 'ADMIN') {
+    if (isSafeNext && nextParam!.startsWith('/admin')) {
+      return nextParam!;
+    }
+    return '/admin';
+  }
+
+  if (isSafeNext) {
+    if (nextParam!.startsWith('/admin')) {
       return getDefaultRouteForRole(role);
     }
-    return nextParam;
+    return nextParam!;
   }
   return getDefaultRouteForRole(role);
 }

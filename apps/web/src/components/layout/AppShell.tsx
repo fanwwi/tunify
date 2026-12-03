@@ -299,6 +299,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {user ? (
               <>
+                {user.role === 'ADMIN' && (
+                  <Link
+                    href="/admin"
+                    className={`md:hidden p-1.5 sm:p-2 rounded-full transition inline-flex items-center justify-center shrink-0 ${
+                      pathname === '/admin'
+                        ? 'bg-[#7C3AED]/20 text-[#D8B4FE]'
+                        : 'text-amber-300/90 hover:text-amber-200 hover:bg-amber-500/10'
+                    }`}
+                    title="Admin"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                  </Link>
+                )}
                 <Link
                   href="/settings"
                   className="p-1.5 sm:p-2 rounded-full text-[#A196B5] hover:text-[#F7F4FF] hover:bg-white/[0.05] transition inline-flex items-center justify-center shrink-0"
