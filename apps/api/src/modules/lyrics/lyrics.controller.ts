@@ -5,6 +5,7 @@ import {
   Param,
   Body,
   Query,
+  Header,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -20,7 +21,7 @@ class SubmitLyricsDto {
   @IsString() language: string;
   @IsOptional() @IsString() label?: string;
   @IsOptional() @IsEnum(LyricsFormat) format?: LyricsFormat;
-  @IsString() @MinLength(4) content: string;
+  @IsString() @MinLength(2) content: string;
   @IsOptional() @IsBoolean() isTranslation?: boolean;
   @IsOptional() @IsString() titleHint?: string;
   @IsOptional() @IsString() artistHint?: string;
@@ -38,6 +39,7 @@ export class LyricsController {
   constructor(private readonly lyricsService: LyricsService) {}
 
   @Get('video/:videoId')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
   getVideoLyrics(
     @Param('videoId') videoId: string,
     @Query('title') title?: string,

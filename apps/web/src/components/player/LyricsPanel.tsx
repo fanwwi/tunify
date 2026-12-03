@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import { useToast } from '@/components/providers/ToastProvider';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
 import type { SyncedLyricLine, VideoLyricsEntry, VideoLyricsPayload } from '@/types';
@@ -42,6 +43,36 @@ function formatLrcTimestamp(sec: number): string {
   const wholeSec = Math.floor(rem);
   const hundredths = Math.floor((rem - wholeSec) * 100);
   return `[${String(mins).padStart(2, '0')}:${String(wholeSec).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}]`;
+}
+
+function parseClientLrc(raw: string): SyncedLyricLine[] {
+  const rows = raw.split(/\r?\n/);
+  const lines: SyncedLyricLine[] = [];
+  const lineRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+  for (const row of rows) {
+    const timestamps: number[] = [];
+    let match: RegExpExecArray | null;
+    lineRegex.lastIndex = 0;
+    while ((match = lineRegex.exec(row)) !== null) {
+      const m = parseInt(match[1], 10) || 0;
+      const s = parseInt(match[2], 10) || 0;
+      const frac = match[3] ? parseInt(match[3].slice(0, 3).padEnd(3, '0'), 10) || 0 : 0;
+      timestamps.push(m * 60_000 + s * 1000 + frac);
+    }
+    if (timestamps.length === 0) continue;
+    const text = row.replace(lineRegex, '').trim();
+    if (!text) continue;
+    for (const timeMs of timestamps) {
+      lines.push({ timeMs, text });
+    }
+  }
+
+  lines.sort((a, b) => a.timeMs - b.timeMs);
+  for (let i = 0; i < lines.length - 1; i++) {
+    lines[i].endMs = lines[i + 1].timeMs;
+  }
+  return lines;
 }
 
 /**
@@ -120,15 +151,16 @@ export function LyricsPanel({
 
   const { currentSong, isPlaying, currentTime, duration, requestSeek } = usePlayerStore();
   const { user } = useAuthStore();
-  const { toast, notifyError } = useToast();
+  const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [selectedLangId, setSelectedLangId] = useState<string>('');
   const [manualScroll, setManualScroll] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [submitLang, setSubmitLang] = useState('ru');
+  const [submitLang, setSubmitLang] = useState('en');
   const [isTranslation, setIsTranslation] = useState(false);
   const [lyricsText, setLyricsText] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -174,8 +206,10 @@ export function LyricsPanel({
     queryFn: () =>
       apiFetch<VideoLyricsPayload>(
         `/lyrics/video/${videoId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`,
+        { cache: 'no-store' },
       ),
     enabled: Boolean(videoId),
+    staleTime: 30_000,
   });
 
   useEffect(() => {
@@ -199,13 +233,19 @@ export function LyricsPanel({
     return data.lyrics[0];
   }, [data, selectedLangId]);
 
-  const hasExactTimestamps = Boolean(activeEntry && activeEntry.lines.length > 0);
+  const parsedClientLines = useMemo(() => {
+    if (!activeEntry) return [];
+    if (activeEntry.lines && activeEntry.lines.length > 0) return activeEntry.lines;
+    return parseClientLrc(activeEntry.content || '');
+  }, [activeEntry]);
+
+  const hasExactTimestamps = parsedClientLines.length > 0;
 
   const effectiveLines: SyncedLyricLine[] = useMemo(() => {
     if (!activeEntry) return [];
-    if (activeEntry.lines.length > 0) return activeEntry.lines;
+    if (parsedClientLines.length > 0) return parsedClientLines;
     return buildAutoFlowLines(activeEntry.content, trackDurationSec);
-  }, [activeEntry, trackDurationSec]);
+  }, [activeEntry, parsedClientLines, trackDurationSec]);
 
   const activeLineIndex = useMemo(() => {
     if (!effectiveLines.length || !isThisTrackActive) return -1;
@@ -279,8 +319,12 @@ export function LyricsPanel({
   };
 
   const openAddModal = (prefill?: VideoLyricsEntry | null) => {
+    setSubmitError(null);
     if (prefill) {
-      setSubmitLang(prefill.language || 'ru');
+      const validCode = LANG_OPTIONS.some((l) => l.code === prefill.language)
+        ? prefill.language
+        : 'en';
+      setSubmitLang(validCode);
       setIsTranslation(Boolean(prefill.isTranslation));
       setLyricsText(prefill.content || '');
     } else {
@@ -313,43 +357,110 @@ export function LyricsPanel({
 
   const handleSubmitLyrics = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!lyricsText.trim()) return;
+    const trimmed = lyricsText.trim();
+    if (!trimmed) return;
+    setSubmitError(null);
     setSubmitting(true);
     try {
-      const saved = await apiFetch<{ id?: string }>(`/lyrics/video/${videoId}`, {
+      const saved = await apiFetch<{
+        id?: string;
+        language?: string;
+        label?: string;
+        format?: 'PLAIN' | 'LRC' | 'WORD_TIMED';
+        content?: string;
+        linesJson?: SyncedLyricLine[] | null;
+        isTranslation?: boolean;
+        sourceProvider?: string;
+        attribution?: string;
+        payload?: VideoLyricsPayload;
+      }>(`/lyrics/video/${videoId}`, {
         method: 'POST',
         body: JSON.stringify({
           language: submitLang,
-          content: lyricsText,
+          content: trimmed,
           isTranslation,
-          titleHint: title,
-          artistHint: artist,
+          titleHint: title || undefined,
+          artistHint: artist || undefined,
         }),
       });
+
+      if (saved?.payload && saved.payload.lyrics) {
+        queryClient.setQueryData(['video-lyrics', videoId], saved.payload);
+      } else if (saved?.id) {
+        const localLines = Array.isArray(saved.linesJson) && saved.linesJson.length > 0
+          ? saved.linesJson
+          : parseClientLrc(trimmed);
+        const newEntry: VideoLyricsEntry = {
+          id: saved.id,
+          language: saved.language || submitLang,
+          label:
+            saved.label ||
+            LANG_OPTIONS.find((l) => l.code === submitLang)?.label ||
+            submitLang.toUpperCase(),
+          format: saved.format || (localLines.length > 0 ? 'LRC' : 'PLAIN'),
+          content: saved.content || trimmed,
+          lines: localLines,
+          isTranslation: Boolean(saved.isTranslation ?? isTranslation),
+          sourceProvider: saved.sourceProvider || 'community_published',
+          attribution: saved.attribution || 'Synced lyrics on TUNIFY',
+        };
+        queryClient.setQueryData<VideoLyricsPayload>(['video-lyrics', videoId], (prev) => {
+          const existing = (prev?.lyrics || []).filter(
+            (item) =>
+              item.id !== newEntry.id &&
+              !(
+                item.language === newEntry.language &&
+                item.isTranslation === newEntry.isTranslation
+              ) &&
+              item.sourceProvider !== 'lrclib',
+          );
+          return {
+            videoId,
+            available: true,
+            hasLyrics: true,
+            supportedLanguages: prev?.supportedLanguages || [],
+            lyrics: [newEntry, ...existing],
+            unavailableReason: null,
+          };
+        });
+      }
+
       toast('Lyrics published live!', 'success');
       setShowSubmitModal(false);
       setLyricsText('');
-      await queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
       if (saved?.id) {
         setSelectedLangId(saved.id);
       }
       setManualScroll(false);
+      void queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
     } catch (err) {
-      notifyError(err, 'lyrics');
+      let msg = 'Could not save lyrics. Please try again.';
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          msg = 'Please sign in again to save lyrics (session expired).';
+        } else if (err.message) {
+          msg = err.message;
+        }
+      } else if (err instanceof Error && err.message) {
+        msg = err.message;
+      }
+      setSubmitError(msg);
+      toast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const renderSubmitModal = () =>
-    showSubmitModal && (
+  const renderSubmitModal = () => {
+    if (!showSubmitModal || typeof document === 'undefined') return null;
+    return createPortal(
       <div
-        className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+        className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
         onClick={() => setShowSubmitModal(false)}
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg rounded-3xl bg-[#140D22]/95 border border-white/10 p-5 sm:p-6 space-y-4 shadow-[0_24px_80px_-12px_rgba(124,58,237,0.55)]"
+          className="w-full max-w-lg my-auto rounded-3xl bg-[#140D22]/98 border border-white/10 p-5 sm:p-6 space-y-4 shadow-[0_24px_80px_-12px_rgba(124,58,237,0.55)]"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -372,6 +483,12 @@ export function LyricsPanel({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {submitError && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-200">
+              {submitError}
+            </div>
+          )}
 
           <form onSubmit={handleSubmitLyrics} className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
@@ -452,8 +569,10 @@ export function LyricsPanel({
             </div>
           </form>
         </div>
-      </div>
+      </div>,
+      document.body,
     );
+  };
 
   if (isLoading) {
     return (

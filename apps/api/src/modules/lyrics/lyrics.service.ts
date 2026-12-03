@@ -36,21 +36,113 @@ export class LyricsService {
     private readonly config: ConfigService,
   ) {}
 
+  private cleanTrackQuery(raw?: string): string {
+    if (!raw) return '';
+    return raw
+      .replace(/\s*[\(\[](official\s*(music\s*)?video|official\s*audio|lyric\s*video|lyrics|hd|4k|visualizer|mv|audio|video|explicit|clean|remastered)[^\)\]]*[\)\]]/gi, '')
+      .replace(/\s*(ft\.|feat\.|featuring)\s+[^-\(\[]+/gi, '')
+      .replace(/\s*-\s*Topic$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private async fetchFromLrcLib(videoId: string, title?: string, artist?: string) {
+    const cleanTitle = this.cleanTrackQuery(title);
+    const cleanArtist = this.cleanTrackQuery(artist);
+    if (!cleanTitle) return null;
+
+    try {
+      const url = new URL('https://lrclib.net/api/search');
+      url.searchParams.set('track_name', cleanTitle);
+      if (cleanArtist) {
+        url.searchParams.set('artist_name', cleanArtist);
+      }
+
+      const res = await fetch(url.toString(), {
+        headers: {
+          'User-Agent': 'TUNIFY/5.1 (https://sonora.app)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(2500),
+      });
+
+      if (!res.ok) return null;
+      const items = (await res.json()) as Array<{
+        id?: number;
+        trackName?: string;
+        artistName?: string;
+        syncedLyrics?: string | null;
+        plainLyrics?: string | null;
+      }>;
+
+      if (!Array.isArray(items) || items.length === 0) return null;
+
+      // Prefer an entry with synced LRC lyrics, fallback to plain lyrics
+      const best =
+        items.find((i) => typeof i.syncedLyrics === 'string' && i.syncedLyrics.trim().length > 10) ||
+        items.find((i) => typeof i.plainLyrics === 'string' && i.plainLyrics.trim().length > 10);
+
+      if (!best) return null;
+
+      if (best.syncedLyrics && best.syncedLyrics.trim().length > 10) {
+        const synced = best.syncedLyrics.trim();
+        const parsed = parseLrc(synced);
+        return {
+          id: `lrclib-${best.id || videoId}`,
+          language: 'auto',
+          label: 'Synced',
+          format: parsed.hasWordTimings ? LyricsFormat.WORD_TIMED : LyricsFormat.LRC,
+          content: synced,
+          lines: parsed.lines,
+          isTranslation: false,
+          sourceProvider: 'lrclib',
+          attribution: 'Synced lyrics via LRCLIB',
+          licenseNote: null,
+        };
+      }
+
+      if (best.plainLyrics && best.plainLyrics.trim().length > 10) {
+        return {
+          id: `lrclib-${best.id || videoId}`,
+          language: 'auto',
+          label: 'Lyrics',
+          format: LyricsFormat.PLAIN,
+          content: best.plainLyrics.trim(),
+          lines: [],
+          isTranslation: false,
+          sourceProvider: 'lrclib',
+          attribution: 'Lyrics via LRCLIB',
+          licenseNote: null,
+        };
+      }
+
+      return null;
+    } catch (err) {
+      this.logger.debug(`LRCLIB lookup skipped for ${videoId}: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   /**
-   * Returns authorized/licensed lyrics for a YouTube videoId.
-   * Supports Kyrgyz, Kazakh, Russian, English, translations & LRC timestamps.
-   * Never scrapes copyrighted lyrics sites. Returns clear Lyrics Unavailable when none exist.
+   * Returns published community/editorial lyrics for a YouTube videoId,
+   * falling back to LRCLIB synced lyrics when no custom entry exists yet.
    */
   async getVideoLyrics(videoId: string, title?: string, artist?: string) {
     const entries = await this.prisma.videoLyrics.findMany({
-      where: { videoId, status: ContentStatus.PUBLISHED },
-      orderBy: [{ isTranslation: 'asc' }, { language: 'asc' }],
+      where: {
+        videoId,
+        status: { notIn: [ContentStatus.REJECTED, ContentStatus.ARCHIVED] },
+      },
+      orderBy: [{ isTranslation: 'asc' }, { updatedAt: 'desc' }],
     });
 
     const lyrics = entries.map((entry) => {
-      let lines = entry.linesJson as unknown[] | null;
-      if (!lines && (entry.format === LyricsFormat.LRC || entry.format === LyricsFormat.WORD_TIMED)) {
-        lines = parseLrc(entry.content).lines;
+      let lines = Array.isArray(entry.linesJson) ? (entry.linesJson as unknown[]) : null;
+      if ((!lines || lines.length === 0) && entry.content) {
+        const reparsed = parseLrc(entry.content);
+        if (reparsed.lines.length > 0) {
+          lines = reparsed.lines;
+        }
       }
       return {
         id: entry.id,
@@ -65,6 +157,14 @@ export class LyricsService {
         licenseNote: entry.licenseNote,
       };
     });
+
+    // Auto-fetch synced LRC lyrics from open LRCLIB if no DB lyrics exist yet
+    if (lyrics.length === 0 && title) {
+      const autoEntry = await this.fetchFromLrcLib(videoId, title, artist);
+      if (autoEntry) {
+        lyrics.push(autoEntry);
+      }
+    }
 
     // Optional licensed Musixmatch connector ONLY if user configured MUSIXMATCH_API_KEY
     const musixmatchKey = this.config.get<string>('MUSIXMATCH_API_KEY', '').trim();
@@ -148,7 +248,7 @@ export class LyricsService {
     },
   ) {
     const content = dto.content.trim();
-    if (content.length < 4) {
+    if (content.length < 2) {
       throw new BadRequestException('Lyrics content is too short');
     }
 
@@ -224,7 +324,11 @@ export class LyricsService {
       metadata: { videoId, language: lang, format: detectedFormat, status },
     });
 
-    return record;
+    const payload = await this.getVideoLyrics(videoId, dto.titleHint, dto.artistHint);
+    return {
+      ...record,
+      payload,
+    };
   }
 
   async listLyricsModerationQueue() {
