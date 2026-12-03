@@ -162,6 +162,7 @@ export function LyricsPanel({
   const [lyricsText, setLyricsText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [localFallbackEntry, setLocalFallbackEntry] = useState<VideoLyricsEntry | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
@@ -197,24 +198,25 @@ export function LyricsPanel({
     return () => cancelAnimationFrame(rafId);
   }, [isThisTrackPlaying]);
 
-  const queryParams = new URLSearchParams();
-  if (title) queryParams.set('title', title);
-  if (artist) queryParams.set('artist', artist);
-
   const { data, isLoading } = useQuery({
     queryKey: ['video-lyrics', videoId],
-    queryFn: () =>
-      apiFetch<VideoLyricsPayload>(
-        `/lyrics/video/${videoId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`,
-        { cache: 'no-store' },
-      ),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (title) params.set('title', title);
+      if (artist) params.set('artist', artist);
+      params.set('_t', String(Date.now()));
+      return apiFetch<VideoLyricsPayload>(`/lyrics/video/${videoId}?${params.toString()}`, {
+        cache: 'no-store',
+      });
+    },
     enabled: Boolean(videoId),
-    staleTime: 30_000,
+    staleTime: 15_000,
   });
 
   useEffect(() => {
     setSelectedLangId('');
     setManualScroll(false);
+    setLocalFallbackEntry(null);
   }, [videoId]);
 
   useEffect(() => {
@@ -225,13 +227,19 @@ export function LyricsPanel({
     };
   }, []);
 
+  const allEntries: VideoLyricsEntry[] = useMemo(() => {
+    const serverEntries = data?.lyrics || [];
+    if (serverEntries.length > 0) return serverEntries;
+    return localFallbackEntry ? [localFallbackEntry] : [];
+  }, [data, localFallbackEntry]);
+
   const activeEntry: VideoLyricsEntry | null = useMemo(() => {
-    if (!data?.lyrics?.length) return null;
+    if (!allEntries.length) return null;
     if (selectedLangId) {
-      return data.lyrics.find((l) => l.id === selectedLangId) || data.lyrics[0];
+      return allEntries.find((l) => l.id === selectedLangId) || allEntries[0];
     }
-    return data.lyrics[0];
-  }, [data, selectedLangId]);
+    return allEntries[0];
+  }, [allEntries, selectedLangId]);
 
   const parsedClientLines = useMemo(() => {
     if (!activeEntry) return [];
@@ -384,33 +392,37 @@ export function LyricsPanel({
         }),
       });
 
-      if (saved?.payload && saved.payload.lyrics) {
-        queryClient.setQueryData(['video-lyrics', videoId], saved.payload);
-      } else if (saved?.id) {
-        const localLines = Array.isArray(saved.linesJson) && saved.linesJson.length > 0
+      const localLines =
+        Array.isArray(saved?.linesJson) && saved.linesJson.length > 0
           ? saved.linesJson
           : parseClientLrc(trimmed);
-        const newEntry: VideoLyricsEntry = {
-          id: saved.id,
-          language: saved.language || submitLang,
-          label:
-            saved.label ||
-            LANG_OPTIONS.find((l) => l.code === submitLang)?.label ||
-            submitLang.toUpperCase(),
-          format: saved.format || (localLines.length > 0 ? 'LRC' : 'PLAIN'),
-          content: saved.content || trimmed,
-          lines: localLines,
-          isTranslation: Boolean(saved.isTranslation ?? isTranslation),
-          sourceProvider: saved.sourceProvider || 'community_published',
-          attribution: saved.attribution || 'Synced lyrics on TUNIFY',
-        };
+      const fallbackEntry: VideoLyricsEntry = {
+        id: saved?.id || `local-${videoId}-${Date.now()}`,
+        language: saved?.language || submitLang,
+        label:
+          saved?.label ||
+          LANG_OPTIONS.find((l) => l.code === submitLang)?.label ||
+          submitLang.toUpperCase(),
+        format: saved?.format || (localLines.length > 0 ? 'LRC' : 'PLAIN'),
+        content: saved?.content || trimmed,
+        lines: localLines,
+        isTranslation: Boolean(saved?.isTranslation ?? isTranslation),
+        sourceProvider: saved?.sourceProvider || 'community_published',
+        attribution: saved?.attribution || 'Synced lyrics on TUNIFY',
+      };
+
+      setLocalFallbackEntry(fallbackEntry);
+
+      if (saved?.payload?.lyrics && saved.payload.lyrics.length > 0) {
+        queryClient.setQueryData(['video-lyrics', videoId], saved.payload);
+      } else {
         queryClient.setQueryData<VideoLyricsPayload>(['video-lyrics', videoId], (prev) => {
           const existing = (prev?.lyrics || []).filter(
             (item) =>
-              item.id !== newEntry.id &&
+              item.id !== fallbackEntry.id &&
               !(
-                item.language === newEntry.language &&
-                item.isTranslation === newEntry.isTranslation
+                item.language === fallbackEntry.language &&
+                item.isTranslation === fallbackEntry.isTranslation
               ) &&
               item.sourceProvider !== 'lrclib',
           );
@@ -419,7 +431,7 @@ export function LyricsPanel({
             available: true,
             hasLyrics: true,
             supportedLanguages: prev?.supportedLanguages || [],
-            lyrics: [newEntry, ...existing],
+            lyrics: [fallbackEntry, ...existing],
             unavailableReason: null,
           };
         });
@@ -428,11 +440,11 @@ export function LyricsPanel({
       toast('Lyrics published live!', 'success');
       setShowSubmitModal(false);
       setLyricsText('');
-      if (saved?.id) {
-        setSelectedLangId(saved.id);
-      }
+      setSelectedLangId(fallbackEntry.id);
       setManualScroll(false);
-      void queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
+      if (!saved?.payload?.lyrics?.length) {
+        void queryClient.invalidateQueries({ queryKey: ['video-lyrics', videoId] });
+      }
     } catch (err) {
       let msg = 'Could not save lyrics. Please try again.';
       if (err instanceof ApiError) {
@@ -656,10 +668,10 @@ export function LyricsPanel({
               <span>{hasExactTimestamps ? 'Live Sync' : 'Auto Flow'}</span>
             </span>
 
-            {data?.lyrics && data.lyrics.length > 1 && (
+            {allEntries.length > 1 && (
               <div className="flex flex-wrap items-center gap-1">
                 <Languages className="w-3.5 h-3.5 text-[#A196B5] ml-1" />
-                {data.lyrics.map((entry) => (
+                {allEntries.map((entry) => (
                   <button
                     key={entry.id}
                     type="button"
@@ -731,12 +743,12 @@ export function LyricsPanel({
           ref={containerRef}
           onWheel={handleManualScroll}
           onTouchMove={handleManualScroll}
-          className={`relative flex-1 overflow-y-auto no-scrollbar lyrics-fade-mask scroll-smooth ${
+          className={`relative flex-1 min-h-0 overflow-y-auto no-scrollbar lyrics-fade-mask scroll-smooth ${
             isCinema
-              ? 'space-y-5 py-24 px-2 sm:px-4'
+              ? 'space-y-5 py-10 px-2 sm:px-4'
               : isCompact
-                ? 'space-y-3 py-10 px-1'
-                : 'space-y-4 py-14 px-2'
+                ? 'space-y-3 py-6 px-1'
+                : 'space-y-4 py-8 px-2'
           }`}
         >
           {showIntroBeat && (
@@ -758,22 +770,22 @@ export function LyricsPanel({
 
             let visualStateClass = 'text-[#E9D5FF]/70 font-semibold';
             if (isActive) {
-              visualStateClass = `font-extrabold tracking-tight scale-[1.025] origin-left ${
+              visualStateClass = `text-[#FFFFFF] font-extrabold tracking-tight scale-[1.02] origin-left ${
                 isThisTrackPlaying ? 'animate-lyric-glow' : ''
               }`;
             } else if (activeLineIndex < 0) {
-              visualStateClass = 'text-[#F7F4FF]/80 hover:text-[#FFFFFF] font-semibold';
+              visualStateClass = 'text-[#F7F4FF]/85 hover:text-[#FFFFFF] font-semibold';
             } else if (distance === 1) {
               visualStateClass = isPast
-                ? 'text-[#C4B5FD]/45 hover:text-[#F7F4FF]/90 font-semibold'
-                : 'text-[#E9D5FF]/62 hover:text-[#F7F4FF] font-semibold';
+                ? 'text-[#C4B5FD]/50 hover:text-[#F7F4FF]/95 font-semibold'
+                : 'text-[#E9D5FF]/68 hover:text-[#F7F4FF] font-semibold';
             } else if (distance === 2) {
-              visualStateClass = `text-[#B8A8D4]/32 hover:text-[#F7F4FF]/90 hover:blur-none font-medium ${
-                isCinema ? 'blur-[0.45px]' : ''
+              visualStateClass = `text-[#B8A8D4]/38 hover:text-[#F7F4FF]/95 hover:blur-none font-medium ${
+                isCinema ? 'blur-[0.35px]' : ''
               }`;
             } else {
-              visualStateClass = `text-[#A196B5]/22 hover:text-[#F7F4FF]/85 hover:blur-none font-medium ${
-                isCinema ? 'blur-[1px]' : ''
+              visualStateClass = `text-[#A196B5]/28 hover:text-[#F7F4FF]/90 hover:blur-none font-medium ${
+                isCinema ? 'blur-[0.75px]' : ''
               }`;
             }
 
@@ -832,15 +844,22 @@ export function LyricsPanel({
                         })}
                       </span>
                     ) : isActive ? (
-                      <span
-                        className="lyric-active-sweep"
-                        style={
-                          {
-                            '--lyric-progress': `${activeLineProgressPct.toFixed(1)}%`,
-                          } as React.CSSProperties
-                        }
-                      >
-                        {line.text}
+                      <span className="block space-y-1.5">
+                        <span
+                          className="block text-[#FFFFFF]"
+                          style={{
+                            textShadow:
+                              '0 0 22px rgba(216,180,254,0.85), 0 0 44px rgba(168,85,247,0.52)',
+                          }}
+                        >
+                          {line.text}
+                        </span>
+                        <span className="block h-[2.5px] w-full max-w-[260px] rounded-full bg-white/[0.1] overflow-hidden">
+                          <span
+                            className="block h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#C084FC] to-[#FFFFFF] shadow-[0_0_12px_rgba(216,180,254,0.95)]"
+                            style={{ width: `${activeLineProgressPct.toFixed(1)}%` }}
+                          />
+                        </span>
                       </span>
                     ) : (
                       line.text

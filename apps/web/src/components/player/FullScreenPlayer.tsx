@@ -423,9 +423,9 @@ export function FullScreenPlayer() {
             <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pb-5 sm:pb-7 pt-2 flex flex-col">
               {/* DESKTOP SPLIT-SCREEN CINEMA + LIVING LYRICS (lg+, split mode) */}
               {desktopMode === 'split' ? (
-                <div className="hidden lg:grid lg:grid-cols-12 gap-8 xl:gap-12 flex-1 min-h-0 items-center">
+                <div className="hidden lg:grid lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-8 xl:gap-12 flex-1 min-h-0 overflow-hidden">
                   {/* Left Column: Glowing Video Stage + Controls */}
-                  <div className="col-span-5 flex flex-col justify-center gap-5 min-w-0">
+                  <div className="col-span-5 flex flex-col justify-center gap-5 min-w-0 min-h-0 overflow-y-auto no-scrollbar">
                     {/* Ambient Glow Halo Frame around the live YouTube video slot */}
                     <div className="relative w-full">
                       <div

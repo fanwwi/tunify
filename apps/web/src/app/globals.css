@@ -194,12 +194,12 @@ input[type="range"].tunify-range:hover::-webkit-slider-thumb {
 
 @keyframes lyricGlowPulse {
   0%, 100% {
-    filter: drop-shadow(0 0 14px rgba(192, 132, 252, 0.58))
-            drop-shadow(0 0 32px rgba(124, 58, 237, 0.36));
+    text-shadow: 0 0 18px rgba(192, 132, 252, 0.7),
+                 0 0 38px rgba(124, 58, 237, 0.42);
   }
   50% {
-    filter: drop-shadow(0 0 22px rgba(216, 180, 254, 0.85))
-            drop-shadow(0 0 46px rgba(168, 85, 247, 0.55));
+    text-shadow: 0 0 28px rgba(233, 213, 255, 0.95),
+                 0 0 56px rgba(168, 85, 247, 0.65);
   }
 }
 
@@ -250,33 +250,15 @@ input[type="range"].tunify-range:hover::-webkit-slider-thumb {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.85) 11%,
-    #000 18%,
-    #000 82%,
-    rgba(0, 0, 0, 0.85) 90%,
+    #000 7%,
+    #000 91%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.85) 11%,
-    #000 18%,
-    #000 82%,
-    rgba(0, 0, 0, 0.85) 90%,
+    #000 7%,
+    #000 91%,
     transparent 100%
   );
-}
-
-.lyric-active-sweep {
-  background-image: linear-gradient(
-    90deg,
-    #ffffff 0%,
-    #f3e8ff calc(var(--lyric-progress, 100%) - 6%),
-    #d8b4fe var(--lyric-progress, 100%),
-    rgba(247, 244, 255, 0.38) calc(var(--lyric-progress, 100%) + 8%),
-    rgba(247, 244, 255, 0.32) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }

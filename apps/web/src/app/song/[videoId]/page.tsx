@@ -204,7 +204,7 @@ export default function SongDetailPage() {
             </button>
           </div>
 
-          <div className="relative z-10 flex-1 min-h-0 max-h-[540px] flex flex-col">
+          <div className="relative z-10 h-[520px] flex flex-col">
             <LyricsPanel videoId={videoId} title={song.title} artist={song.artist} variant="cinema" />
           </div>
         </section>
