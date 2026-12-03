@@ -1,10 +1,23 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ExternalLink, Maximize2, Minimize2, PictureInPicture2 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
+import { useLocaleStore } from '@/store/locale-store';
+import { useToast } from '@/components/providers/ToastProvider';
 import { apiFetch } from '@/lib/api';
+
+interface DocumentPictureInPictureApi {
+  requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
+  window?: Window | null;
+}
+
+declare global {
+  interface Window {
+    documentPictureInPicture?: DocumentPictureInPictureApi;
+  }
+}
 
 interface YTPlayerInstance {
   loadVideoById: (videoId: string, startSeconds?: number) => void;
@@ -84,14 +97,19 @@ function loadYouTubeIframeApi(): Promise<void> {
  * without remounting or interrupting playback.
  */
 export function YouTubePlayerHost() {
+  const playerDockSlotRef = useRef<HTMLDivElement | null>(null);
+  const playerViewportRef = useRef<HTMLDivElement | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const loadedVideoIdRef = useRef<string | null>(null);
   const lastSavedStateRef = useRef<number>(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const wasPlayingBeforeHideRef = useRef<boolean>(false);
+  const lastPlayingAtRef = useRef<number>(0);
+  const pipWindowRef = useRef<Window | null>(null);
   const [apiReady, setApiReady] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
+  const [inPip, setInPip] = useState(false);
 
   const {
     currentSong,
@@ -123,6 +141,175 @@ export function YouTubePlayerHost() {
   } = usePlayerStore();
 
   const { user } = useAuthStore();
+  const locale = useLocaleStore((s) => s.locale);
+  const { toast } = useToast();
+
+  // Restore viewport DOM back into the main page slot when leaving Document PiP
+  const restoreFromPip = useCallback(() => {
+    if (playerDockSlotRef.current && playerViewportRef.current) {
+      if (playerViewportRef.current.parentElement !== playerDockSlotRef.current) {
+        playerDockSlotRef.current.appendChild(playerViewportRef.current);
+      }
+    }
+    pipWindowRef.current = null;
+    setInPip(false);
+  }, []);
+
+  // Toggle compact Picture-in-Picture (Document PiP on Desktop Chrome/Edge; Fullscreen->PiP on Mobile)
+  const handleTogglePiP = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+
+    // If Document PiP window is already open, close it and restore
+    if (pipWindowRef.current && !pipWindowRef.current.closed) {
+      pipWindowRef.current.close();
+      restoreFromPip();
+      return;
+    }
+
+    // 1. Desktop Chrome / Edge: Real compact Document Picture-in-Picture mini-window
+    if (window.documentPictureInPicture?.requestWindow && playerViewportRef.current) {
+      try {
+        const pipWin = await window.documentPictureInPicture.requestWindow({
+          width: 300,
+          height: 214,
+        });
+        pipWindowRef.current = pipWin;
+        setInPip(true);
+
+        const doc = pipWin.document;
+        doc.title = 'TUNIFY Mini Player';
+        doc.body.style.margin = '0';
+        doc.body.style.padding = '0';
+        doc.body.style.background = '#0E0917';
+        doc.body.style.color = '#F7F4FF';
+        doc.body.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+        doc.body.style.display = 'flex';
+        doc.body.style.flexDirection = 'column';
+        doc.body.style.height = '100vh';
+        doc.body.style.overflow = 'hidden';
+
+        const videoWrap = doc.createElement('div');
+        videoWrap.style.width = '100%';
+        videoWrap.style.flex = '1 1 auto';
+        videoWrap.style.minHeight = '140px';
+        videoWrap.style.background = '#000';
+        videoWrap.appendChild(playerViewportRef.current);
+        doc.body.appendChild(videoWrap);
+
+        // Ultra-slim control strip underneath the visible YouTube player
+        const bar = doc.createElement('div');
+        bar.style.display = 'flex';
+        bar.style.alignItems = 'center';
+        bar.style.justifyContent = 'space-between';
+        bar.style.gap = '8px';
+        bar.style.padding = '6px 10px';
+        bar.style.background = '#140D20';
+        bar.style.borderTop = '1px solid rgba(255,255,255,0.08)';
+        bar.style.flexShrink = '0';
+
+        const meta = doc.createElement('div');
+        meta.style.minWidth = '0';
+        meta.style.flex = '1';
+        const titleEl = doc.createElement('div');
+        titleEl.style.fontSize = '11px';
+        titleEl.style.fontWeight = '600';
+        titleEl.style.whiteSpace = 'nowrap';
+        titleEl.style.overflow = 'hidden';
+        titleEl.style.textOverflow = 'ellipsis';
+        const artistEl = doc.createElement('div');
+        artistEl.style.fontSize = '10px';
+        artistEl.style.color = '#A196B5';
+        artistEl.style.whiteSpace = 'nowrap';
+        artistEl.style.overflow = 'hidden';
+        artistEl.style.textOverflow = 'ellipsis';
+        meta.appendChild(titleEl);
+        meta.appendChild(artistEl);
+
+        const controls = doc.createElement('div');
+        controls.style.display = 'flex';
+        controls.style.alignItems = 'center';
+        controls.style.gap = '4px';
+
+        const makeBtn = (label: string, onClick: () => void, primary = false) => {
+          const btn = doc.createElement('button');
+          btn.textContent = label;
+          btn.style.border = 'none';
+          btn.style.cursor = 'pointer';
+          btn.style.borderRadius = '999px';
+          btn.style.width = primary ? '28px' : '24px';
+          btn.style.height = primary ? '28px' : '24px';
+          btn.style.fontSize = '11px';
+          btn.style.display = 'inline-flex';
+          btn.style.alignItems = 'center';
+          btn.style.justifyContent = 'center';
+          btn.style.background = primary ? '#7C3AED' : 'rgba(255,255,255,0.08)';
+          btn.style.color = '#F7F4FF';
+          btn.addEventListener('click', onClick);
+          return btn;
+        };
+
+        const prevBtn = makeBtn('⏮', () => usePlayerStore.getState().prevTrack());
+        const playBtn = makeBtn('▶', () => usePlayerStore.getState().togglePlay(), true);
+        const nextBtn = makeBtn('⏭', () => usePlayerStore.getState().nextTrack(true));
+        controls.appendChild(prevBtn);
+        controls.appendChild(playBtn);
+        controls.appendChild(nextBtn);
+
+        bar.appendChild(meta);
+        bar.appendChild(controls);
+        doc.body.appendChild(bar);
+
+        const syncBar = () => {
+          const s = usePlayerStore.getState();
+          titleEl.textContent = s.currentSong?.title || 'TUNIFY';
+          artistEl.textContent = s.currentSong?.artist || '';
+          playBtn.textContent = s.isPlaying ? '⏸' : '▶';
+        };
+        syncBar();
+        const unsub = usePlayerStore.subscribe(syncBar);
+
+        pipWin.addEventListener('pagehide', () => {
+          unsub();
+          restoreFromPip();
+        });
+        return;
+      } catch {
+        restoreFromPip();
+      }
+    }
+
+    // 2. Mobile / Safari / Firefox: Trigger fullscreen on YouTube player for native OS Picture-in-Picture
+    const iframe = playerContainerRef.current?.querySelector('iframe') as
+      | (HTMLIFrameElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+
+    let enteredFs = false;
+    if (iframe) {
+      try {
+        if (typeof iframe.requestFullscreen === 'function') {
+          await iframe.requestFullscreen();
+          enteredFs = true;
+        } else if (typeof iframe.webkitRequestFullscreen === 'function') {
+          await iframe.webkitRequestFullscreen();
+          enteredFs = true;
+        }
+      } catch {
+        // Mobile Safari often requires tapping inside the YouTube player itself for fullscreen
+      }
+    }
+
+    if (!enteredFs && !fullScreenOpen) {
+      openFullScreen('player');
+    }
+
+    const msg =
+      locale === 'ru'
+        ? 'Открой видео на весь экран и сверни браузер — затем сдвинь окошко PiP к краю экрана, оно станет тонкой полоской, а музыка продолжит играть.'
+        : locale === 'ky'
+          ? 'Видеону толук экранга ачып, браузерден чыгыңыз — PiP терезесин экрандын четине жылдырып кичирейтсеңиз, музыка улана берет.'
+          : 'Enter fullscreen on the video and leave the browser — swipe the PiP window to the screen edge to collapse it into a thin tab.';
+    toast(msg, 'info');
+  }, [fullScreenOpen, locale, openFullScreen, restoreFromPip, toast]);
 
   // Load official YouTube IFrame Player API script once
   useEffect(() => {
@@ -156,6 +343,7 @@ export function YouTubePlayerHost() {
         autoplay: isPlaying ? 1 : 0,
         controls: 1, // Keep official YouTube player controls intact
         rel: 0,
+        fs: 1,
         playsinline: 1,
         enablejsapi: 1,
         ...(typeof window !== 'undefined' ? { origin: window.location.origin } : {}),
@@ -163,6 +351,14 @@ export function YouTubePlayerHost() {
       events: {
         onReady: (event) => {
           setPlayerReady(true);
+          const iframeEl = playerContainerRef.current?.querySelector('iframe');
+          if (iframeEl) {
+            iframeEl.setAttribute(
+              'allow',
+              'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share',
+            );
+            iframeEl.setAttribute('allowfullscreen', 'true');
+          }
           const s = usePlayerStore.getState();
           event.target.setVolume(Math.round(s.volume * 100));
           if (s.muted) event.target.mute();
@@ -183,6 +379,7 @@ export function YouTubePlayerHost() {
           const s = usePlayerStore.getState();
           // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
           if (state === 1) {
+            lastPlayingAtRef.current = Date.now();
             s.setBuffering(false);
             s.setError(null);
             if (!s.isPlaying) s.setPlaying(true);
@@ -191,6 +388,10 @@ export function YouTubePlayerHost() {
             s.setProgress(cur, dur);
           } else if (state === 2) {
             s.setBuffering(false);
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+              // Browser/OS auto-paused YouTube iframe on backgrounding — remember active playback
+              wasPlayingBeforeHideRef.current = true;
+            }
             if (s.isPlaying) s.setPlaying(false);
           } else if (state === 3) {
             s.setBuffering(true);
@@ -242,10 +443,14 @@ export function YouTubePlayerHost() {
   useEffect(() => {
     return () => {
       try {
+        if (pipWindowRef.current && !pipWindowRef.current.closed) {
+          pipWindowRef.current.close();
+        }
         playerRef.current?.destroy();
       } catch {
         // ignore
       }
+      pipWindowRef.current = null;
       playerRef.current = null;
       loadedVideoIdRef.current = null;
     };
@@ -474,7 +679,8 @@ export function YouTubePlayerHost() {
     const onVisibilityChange = () => {
       const s = usePlayerStore.getState();
       if (document.visibilityState === 'hidden') {
-        wasPlayingBeforeHideRef.current = s.isPlaying;
+        const recentlyPlaying = Date.now() - lastPlayingAtRef.current < 1800;
+        wasPlayingBeforeHideRef.current = s.isPlaying || recentlyPlaying;
         void releaseWakeLock();
         // Sync current time so state is preserved if OS suspends tab
         const cur = playerRef.current?.getCurrentTime?.();
@@ -485,6 +691,7 @@ export function YouTubePlayerHost() {
       } else if (document.visibilityState === 'visible') {
         // When returning from background, smoothly resume if mobile browser paused YouTube IFrame
         if (wasPlayingBeforeHideRef.current && s.currentSong && playerRef.current) {
+          wasPlayingBeforeHideRef.current = false;
           try {
             const ytState = playerRef.current.getPlayerState?.();
             if (ytState !== 1 && ytState !== 3) {
@@ -571,31 +778,52 @@ export function YouTubePlayerHost() {
 
   if (!currentSong) return null;
 
-  // Position smoothly: either centered inside FullScreenPlayer or docked visibly above PlayerBar
-  // IMPORTANT: Even when fullScreenTab === 'lyrics', we keep the official YouTube video visibly docked
-  // in the top corner (never hidden, never display:none, never opacity:0!).
+  // Position smoothly: dedicated right sidebar block on desktop (lg+) so it NEVER overlaps tracks,
+  // compact small dock on mobile (< lg), or centered Theater / corner Lyrics mode.
+  // IMPORTANT: Always keep the official YouTube video genuinely visible and unobstructed
+  // (never hidden, never display:none, never opacity:0!).
   const isTheaterMode = fullScreenOpen && fullScreenTab === 'player';
   const isLyricsCornerMode = fullScreenOpen && fullScreenTab === 'lyrics';
+  const isDedicatedRightPanel =
+    !isTheaterMode && !isLyricsCornerMode && !queueOpen && !lyricsOpen;
 
   const containerPositionClass = isTheaterMode
-    ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)]'
+    ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)] rounded-2xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
     : isLyricsCornerMode
-      ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[200px] sm:w-[256px]'
-      : `fixed z-40 bottom-[126px] md:bottom-[96px] ${
-          queueOpen || lyricsOpen ? 'right-2 lg:right-[400px]' : 'right-2 md:right-5'
-        } w-[200px] min-[380px]:w-[228px] sm:w-[272px] md:w-[300px]`;
+      ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[164px] sm:w-[216px] rounded-xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
+      : isDedicatedRightPanel
+        ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
+        : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
 
   return (
-    <div
-      className={`${containerPositionClass} transition-all duration-300 rounded-2xl bg-[#140D20] shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden`}
-    >
+    <div className={`${containerPositionClass} transition-all duration-300`}>
       {/* Compact Outer Header — Never overlays the YouTube video viewport */}
-      <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 bg-[#100A19] text-[10px]">
+      <div
+        className={`flex items-center justify-between gap-1.5 text-[10px] ${
+          isDedicatedRightPanel
+            ? 'px-2 py-1 bg-[#100A19] lg:px-0.5 lg:pt-2 lg:pb-2.5 lg:bg-transparent'
+            : 'px-2 py-1 bg-[#100A19]'
+        }`}
+      >
         <div className="flex items-center gap-1.5 min-w-0 leading-none">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-          <span className="font-medium text-[#F7F4FF] truncate">YouTube</span>
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#A855F7] shrink-0" />
+          <span className="font-medium text-[#F7F4FF] truncate lg:text-[11px]">
+            {inPip ? 'PiP Active' : isDedicatedRightPanel ? 'Player' : 'YouTube'}
+          </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleTogglePiP()}
+            title="Picture-in-Picture"
+            className={`p-1 rounded inline-flex items-center justify-center transition ${
+              inPip
+                ? 'text-[#D8B4FE] bg-[#7C3AED]/25'
+                : 'text-[#A196B5] hover:text-[#D8B4FE] hover:bg-white/[0.06]'
+            }`}
+          >
+            <PictureInPicture2 className="w-3 h-3 shrink-0" />
+          </button>
           <a
             href={currentSong.youtubeUrl}
             target="_blank"
@@ -620,10 +848,64 @@ export function YouTubePlayerHost() {
         </div>
       </div>
 
-      {/* Unobstructed Official 16:9 YouTube IFrame Viewport */}
-      <div className="relative w-full aspect-video bg-black">
-        <div ref={playerContainerRef} className="w-full h-full" />
+      {/* Unobstructed Official 16:9 YouTube IFrame Viewport (moves seamlessly into Document PiP) */}
+      <div
+        className={`relative w-full aspect-video bg-black shrink-0 ${
+          isDedicatedRightPanel ? 'lg:rounded-xl lg:overflow-hidden lg:shadow-[0_8px_28px_rgba(9,7,16,0.75)]' : ''
+        }`}
+      >
+        <div ref={playerDockSlotRef} className="w-full h-full">
+          <div ref={playerViewportRef} className="w-full h-full">
+            <div ref={playerContainerRef} className="w-full h-full" />
+          </div>
+        </div>
+        {inPip && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[#100A19]/95 text-[#A196B5] text-[10px] px-3 text-center">
+            <PictureInPicture2 className="w-4 h-4 text-[#A855F7]" />
+            <span>Playing in Picture-in-Picture</span>
+            <button
+              type="button"
+              onClick={() => void handleTogglePiP()}
+              className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[#F7F4FF] text-[10px] font-medium transition"
+            >
+              Return here
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Dedicated Desktop Right-Sidebar Now Playing Info (below the compact video) */}
+      {isDedicatedRightPanel && (
+        <div className="hidden lg:flex flex-col gap-3 mt-3.5 min-w-0">
+          <div className="min-w-0 px-0.5">
+            <p className="text-xs font-semibold text-[#F7F4FF] leading-snug line-clamp-2">
+              {currentSong.title}
+            </p>
+            <p className="text-[11px] text-[#A196B5] truncate mt-1">
+              {currentSong.artist}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleTogglePiP()}
+              className="flex-1 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] font-medium text-[#D8B4FE] inline-flex items-center justify-center gap-1.5 leading-none transition"
+            >
+              <PictureInPicture2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Mini PiP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openFullScreen('player')}
+              className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] font-medium text-[#A196B5] hover:text-[#F7F4FF] inline-flex items-center justify-center gap-1.5 leading-none transition"
+            >
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Theater</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

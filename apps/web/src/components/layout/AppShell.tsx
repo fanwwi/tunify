@@ -246,7 +246,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content Wrapper */}
       <div
         className={`relative z-10 flex-1 flex flex-col min-w-0 w-full md:pl-60 transition-all duration-300 ${
-          queueOpen || lyricsOpen ? 'lg:pr-96' : ''
+          queueOpen || lyricsOpen
+            ? 'lg:pr-96'
+            : currentSong
+              ? 'lg:pr-[248px]'
+              : ''
         }`}
       >
         {/* Minimalist Top Bar */}
