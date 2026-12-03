@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ContentStatus, LyricsFormat, Prisma, Role } from '@prisma/client';
@@ -27,7 +28,7 @@ const LANGUAGE_LABELS: Record<string, string> = {
 };
 
 @Injectable()
-export class LyricsService {
+export class LyricsService implements OnModuleInit {
   private readonly logger = new Logger(LyricsService.name);
 
   constructor(
@@ -35,6 +36,20 @@ export class LyricsService {
     private readonly audit: AuditService,
     private readonly config: ConfigService,
   ) {}
+
+  async onModuleInit() {
+    try {
+      const promoted = await this.prisma.videoLyrics.updateMany({
+        where: { status: ContentStatus.PENDING_APPROVAL },
+        data: { status: ContentStatus.PUBLISHED, reviewedAt: new Date() },
+      });
+      if (promoted.count > 0) {
+        this.logger.log(`Auto-published ${promoted.count} previously pending lyrics`);
+      }
+    } catch (err) {
+      this.logger.warn(`Skipping pending lyrics auto-publish: ${(err as Error).message}`);
+    }
+  }
 
   private cleanTrackQuery(raw?: string): string {
     if (!raw) return '';
@@ -333,7 +348,8 @@ export class LyricsService {
 
   async listLyricsModerationQueue() {
     return this.prisma.videoLyrics.findMany({
-      orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+      where: { status: ContentStatus.PENDING_APPROVAL },
+      orderBy: [{ updatedAt: 'desc' }],
       take: 60,
       include: {
         submittedBy: { select: { id: true, email: true } },

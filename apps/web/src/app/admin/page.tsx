@@ -3,15 +3,8 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ShieldCheck,
-  Activity,
-  Users,
-  Mic2,
   RefreshCw,
-  Check,
-  X,
   AlertTriangle,
-  Database,
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
@@ -106,24 +99,6 @@ export default function AdminDashboardPage() {
     enabled: user?.role === 'ADMIN',
   });
 
-  const { data: lyricsQueue } = useQuery({
-    queryKey: ['admin-lyrics-queue'],
-    queryFn: () =>
-      apiFetch<
-        Array<{
-          id: string;
-          videoId: string;
-          titleHint?: string | null;
-          artistHint?: string | null;
-          language: string;
-          label: string;
-          status: string;
-          attribution: string;
-        }>
-      >('/lyrics/admin/queue'),
-    enabled: user?.role === 'ADMIN',
-  });
-
   const handleClearScope = async (
     endpoint: string,
     label: string,
@@ -139,19 +114,6 @@ export default function AdminDashboardPage() {
       notifyError(err, 'admin');
     } finally {
       setClearingScope(null);
-    }
-  };
-
-  const handleReviewLyrics = async (id: string, decision: 'APPROVE' | 'REJECT') => {
-    try {
-      await apiFetch(`/lyrics/admin/${id}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ decision }),
-      });
-      queryClient.invalidateQueries({ queryKey: ['admin-lyrics-queue'] });
-      toast(`Lyrics ${decision.toLowerCase()}d`, 'success');
-    } catch (err) {
-      notifyError(err, 'admin');
     }
   };
 
@@ -419,52 +381,6 @@ export default function AdminDashboardPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
-
-            {/* Authorized Lyrics Moderation */}
-            <div className="rounded-3xl bg-white/[0.025] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-[#F7F4FF]">
-                Authorized Lyrics Moderation
-              </h2>
-              {lyricsQueue?.length ? (
-                <div className="space-y-2">
-                  {lyricsQueue.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-white/[0.03] text-xs"
-                    >
-                      <div>
-                        <p className="font-semibold text-[#F7F4FF]">
-                          {item.titleHint || item.videoId} — {item.label}
-                        </p>
-                        <p className="text-[11px] text-[#A196B5]">
-                          Status: {item.status} · {item.attribution}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewLyrics(item.id, 'APPROVE')}
-                          className="px-3 py-1.5 rounded-full bg-emerald-500/18 text-emerald-300 leading-none inline-flex items-center gap-1.5"
-                        >
-                          <Check className="w-3.5 h-3.5 shrink-0" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewLyrics(item.id, 'REJECT')}
-                          className="px-3 py-1.5 rounded-full bg-rose-500/18 text-rose-300 leading-none inline-flex items-center gap-1.5"
-                        >
-                          <X className="w-3.5 h-3.5 shrink-0" />
-                          <span>Reject</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-[#A196B5]">No lyrics pending moderation.</p>
-              )}
             </div>
           </div>
       </RequireAuth>
