@@ -19,10 +19,7 @@ import {
   Loader2,
   ExternalLink,
   Plus,
-  Mic2,
   Sparkles,
-  Columns2,
-  MonitorPlay,
 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
@@ -31,7 +28,6 @@ import { formatDuration } from '@/lib/format';
 import { useToast } from '@/components/providers/ToastProvider';
 import { AddToPlaylistModal } from '@/components/music/AddToPlaylistModal';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
-import { LyricsPanel } from './LyricsPanel';
 
 export function FullScreenPlayer() {
   const {
@@ -47,9 +43,7 @@ export function FullScreenPlayer() {
     repeatMode,
     smartShuffleActive,
     fullScreenOpen,
-    fullScreenTab,
     closeFullScreen,
-    setFullScreenTab,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -64,9 +58,8 @@ export function FullScreenPlayer() {
   const { user, likedTrackIds, toggleLikedTrackId } = useAuthStore();
   const { toast } = useToast();
   const [playlistModal, setPlaylistModal] = useState(false);
-  const [desktopMode, setDesktopMode] = useState<'split' | 'theater'>('split');
 
-  // Notify YouTubePlayerHost whenever fullscreen layout shifts so the video glides into the exact slot
+  // Notify YouTubePlayerHost whenever fullscreen opens or changes track so the video glides into the exact slot
   useEffect(() => {
     if (!fullScreenOpen || typeof window === 'undefined') return;
     const fire = () => window.dispatchEvent(new CustomEvent('tunify-fs-layout-change'));
@@ -79,7 +72,7 @@ export function FullScreenPlayer() {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [fullScreenOpen, fullScreenTab, desktopMode, currentSong?.videoId]);
+  }, [fullScreenOpen, currentSong?.videoId]);
 
   if (!currentSong) return null;
 
@@ -352,62 +345,6 @@ export function FullScreenPlayer() {
                 <ChevronDown className="w-5 h-5" />
               </button>
 
-              {/* Mobile switcher (< lg): Player / Lyrics */}
-              <div className="flex lg:hidden items-center gap-1 p-1 rounded-full bg-white/[0.07] border border-white/[0.07] backdrop-blur-xl">
-                <button
-                  type="button"
-                  onClick={() => setFullScreenTab('player')}
-                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold leading-none transition inline-flex items-center gap-1.5 ${
-                    fullScreenTab === 'player'
-                      ? 'bg-[#7C3AED] text-[#F7F4FF] shadow-[0_0_18px_-4px_rgba(168,85,247,0.85)]'
-                      : 'text-[#A196B5] hover:text-white'
-                  }`}
-                >
-                  <MonitorPlay className="w-3.5 h-3.5" />
-                  <span>Player</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullScreenTab('lyrics')}
-                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold leading-none transition inline-flex items-center gap-1.5 ${
-                    fullScreenTab === 'lyrics'
-                      ? 'bg-[#7C3AED] text-[#F7F4FF] shadow-[0_0_18px_-4px_rgba(168,85,247,0.85)]'
-                      : 'text-[#A196B5] hover:text-white'
-                  }`}
-                >
-                  <Mic2 className="w-3.5 h-3.5" />
-                  <span>Lyrics</span>
-                </button>
-              </div>
-
-              {/* Desktop switcher (lg+): Split Cinema + Lyrics (default) vs Theater */}
-              <div className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-white/[0.06] border border-white/[0.08] backdrop-blur-xl">
-                <button
-                  type="button"
-                  onClick={() => setDesktopMode('split')}
-                  className={`px-4 py-1.5 rounded-full text-xs font-semibold leading-none transition inline-flex items-center gap-1.5 ${
-                    desktopMode === 'split'
-                      ? 'bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-[#F7F4FF] shadow-[0_0_20px_-4px_rgba(168,85,247,0.85)]'
-                      : 'text-[#C4B5FD]/75 hover:text-white'
-                  }`}
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                  <span>Cinema &amp; Lyrics</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDesktopMode('theater')}
-                  className={`px-4 py-1.5 rounded-full text-xs font-semibold leading-none transition inline-flex items-center gap-1.5 ${
-                    desktopMode === 'theater'
-                      ? 'bg-gradient-to-r from-[#7C3AED] to-[#A855F7] text-[#F7F4FF] shadow-[0_0_20px_-4px_rgba(168,85,247,0.85)]'
-                      : 'text-[#C4B5FD]/75 hover:text-white'
-                  }`}
-                >
-                  <MonitorPlay className="w-3.5 h-3.5" />
-                  <span>Theater Video</span>
-                </button>
-              </div>
-
               <a
                 href={currentSong.youtubeUrl}
                 target="_blank"
@@ -421,150 +358,87 @@ export function FullScreenPlayer() {
 
             {/* MAIN CONTENT STAGE */}
             <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pb-5 sm:pb-7 pt-2 flex flex-col">
-              {/* DESKTOP SPLIT-SCREEN CINEMA + LIVING LYRICS (lg+, split mode) */}
-              {desktopMode === 'split' ? (
-                <div className="hidden lg:grid lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-8 xl:gap-12 flex-1 min-h-0 overflow-hidden">
-                  {/* Left Column: Glowing Video Stage + Controls */}
-                  <div className="col-span-5 flex flex-col justify-center gap-5 min-w-0 min-h-0 overflow-y-auto no-scrollbar">
-                    {/* Ambient Glow Halo Frame around the live YouTube video slot */}
-                    <div className="relative w-full">
-                      <div
-                        className={`pointer-events-none absolute -inset-4 rounded-[32px] blur-2xl transition-opacity duration-700 ${
-                          isPlaying ? 'animate-rhythm-halo opacity-80' : 'opacity-35'
-                        }`}
-                        style={{
-                          background:
-                            'radial-gradient(circle at 50% 50%, rgba(168,85,247,0.58) 0%, rgba(236,72,153,0.28) 55%, transparent 78%)',
-                        }}
-                      />
-                      {/* Exact docking target measured by YouTubePlayerHost (28px header + 16:9 viewport) */}
-                      <div
-                        id="tunify-fullscreen-video-slot"
-                        className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
-                      >
-                        <div className="h-[26px]" />
-                        <div className="w-full aspect-video" />
-                      </div>
-                    </div>
-
-                    {/* Track Badges */}
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.06] text-[#E9D5FF] backdrop-blur-md">
-                        {currentSong.contentTypeLabel}
-                      </span>
-                      {currentSong.genre && (
-                        <span className="px-3 py-1 rounded-full bg-white/[0.05] text-[#C4B5FD]/80">
-                          {currentSong.genre}
-                        </span>
-                      )}
-                      {smartShuffleActive && (
-                        <span className="px-3 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF] inline-flex items-center gap-1">
-                          <Sparkles className="w-3 h-3" />
-                          <span>Smart Shuffle</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {renderControls(true)}
-                  </div>
-
-                  {/* Right Column: Floating Aesthetic Living Lyrics beside the song */}
-                  <div className="col-span-7 h-full min-h-0 flex flex-col rounded-[30px] bg-white/[0.028] backdrop-blur-xl border border-white/[0.07] px-6 xl:px-8 py-5 shadow-[0_0_80px_-24px_rgba(168,85,247,0.42)] relative overflow-hidden">
+              {/* DESKTOP THEATER VIDEO MODE (lg+) */}
+              <div className="hidden lg:flex flex-col justify-between items-center flex-1 min-h-0 gap-4">
+                <div className="flex-1 flex flex-col items-center justify-center gap-4 w-full max-w-3xl">
+                  <div className="relative w-full">
                     <div
-                      className={`pointer-events-none absolute -top-24 right-0 w-72 h-72 rounded-full blur-[95px] opacity-35 ${
-                        isPlaying ? 'animate-rhythm-halo' : ''
+                      className={`pointer-events-none absolute -inset-5 rounded-[36px] blur-3xl ${
+                        isPlaying ? 'animate-rhythm-halo opacity-80' : 'opacity-35'
                       }`}
                       style={{
                         background:
-                          'radial-gradient(circle, rgba(192,132,252,0.7) 0%, rgba(124,58,237,0.2) 60%, transparent 80%)',
+                          'radial-gradient(circle, rgba(168,85,247,0.58) 0%, rgba(236,72,153,0.25) 55%, transparent 78%)',
                       }}
                     />
-                    <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-                      <LyricsPanel
-                        videoId={currentSong.videoId}
-                        title={currentSong.title}
-                        artist={currentSong.artist}
-                        variant="cinema"
-                      />
+                    <div
+                      id="tunify-fullscreen-video-slot"
+                      className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
+                    >
+                      <div className="h-[26px]" />
+                      <div className="w-full aspect-video" />
                     </div>
                   </div>
-                </div>
-              ) : (
-                /* DESKTOP THEATER VIDEO MODE (lg+, theater mode) */
-                <div className="hidden lg:flex flex-col justify-between items-center flex-1 min-h-0 gap-4">
-                  <div className="flex-1 flex flex-col items-center justify-center w-full max-w-3xl">
-                    <div className="relative w-full">
-                      <div
-                        className={`pointer-events-none absolute -inset-5 rounded-[36px] blur-3xl ${
-                          isPlaying ? 'animate-rhythm-halo opacity-80' : 'opacity-35'
-                        }`}
-                        style={{
-                          background:
-                            'radial-gradient(circle, rgba(168,85,247,0.58) 0%, rgba(236,72,153,0.25) 55%, transparent 78%)',
-                        }}
-                      />
-                      <div
-                        id="tunify-fullscreen-video-slot"
-                        className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
-                      >
-                        <div className="h-[26px]" />
-                        <div className="w-full aspect-video" />
-                      </div>
-                    </div>
+
+                  {/* Track Badges */}
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                    <span className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.06] text-[#E9D5FF] backdrop-blur-md">
+                      {currentSong.contentTypeLabel}
+                    </span>
+                    {currentSong.genre && (
+                      <span className="px-3 py-1 rounded-full bg-white/[0.05] text-[#C4B5FD]/80">
+                        {currentSong.genre}
+                      </span>
+                    )}
+                    {smartShuffleActive && (
+                      <span className="px-3 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF] inline-flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        <span>Smart Shuffle</span>
+                      </span>
+                    )}
                   </div>
-                  {renderControls(false)}
                 </div>
-              )}
+                {renderControls(false)}
+              </div>
 
               {/* MOBILE & TABLET LAYOUT (< lg) */}
               <div className="flex lg:hidden flex-col justify-between flex-1 min-h-0 gap-3">
-                {fullScreenTab === 'player' ? (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-0">
-                    <div className="relative w-full max-w-xl">
-                      <div
-                        className={`pointer-events-none absolute -inset-3 rounded-3xl blur-2xl ${
-                          isPlaying ? 'animate-rhythm-halo opacity-75' : 'opacity-30'
-                        }`}
-                        style={{
-                          background:
-                            'radial-gradient(circle, rgba(168,85,247,0.55) 0%, rgba(236,72,153,0.25) 55%, transparent 78%)',
-                        }}
-                      />
-                      <div
-                        id="tunify-fullscreen-video-slot-mobile"
-                        className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
-                      >
-                        <div className="h-[26px]" />
-                        <div className="w-full aspect-video" />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[#C4B5FD]/85">
-                      <span className="px-2.5 py-1 rounded-full bg-white/[0.06] text-[#E9D5FF]">
-                        {currentSong.contentTypeLabel}
-                      </span>
-                      {currentSong.genre && (
-                        <span className="px-2.5 py-1 rounded-full bg-white/[0.05]">
-                          {currentSong.genre}
-                        </span>
-                      )}
-                      {smartShuffleActive && (
-                        <span className="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF]">
-                          Smart Shuffle
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex-1 min-h-0 flex flex-col max-w-2xl w-full mx-auto pt-28 sm:pt-4 rounded-3xl bg-white/[0.025] border border-white/[0.06] px-3 sm:px-5 py-3 backdrop-blur-xl">
-                    <LyricsPanel
-                      videoId={currentSong.videoId}
-                      title={currentSong.title}
-                      artist={currentSong.artist}
-                      variant="cinema"
+                <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-0">
+                  <div className="relative w-full max-w-xl">
+                    <div
+                      className={`pointer-events-none absolute -inset-3 rounded-3xl blur-2xl ${
+                        isPlaying ? 'animate-rhythm-halo opacity-75' : 'opacity-30'
+                      }`}
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(168,85,247,0.55) 0%, rgba(236,72,153,0.25) 55%, transparent 78%)',
+                      }}
                     />
+                    <div
+                      id="tunify-fullscreen-video-slot-mobile"
+                      className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
+                    >
+                      <div className="h-[26px]" />
+                      <div className="w-full aspect-video" />
+                    </div>
                   </div>
-                )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[#C4B5FD]/85">
+                    <span className="px-2.5 py-1 rounded-full bg-white/[0.06] text-[#E9D5FF]">
+                      {currentSong.contentTypeLabel}
+                    </span>
+                    {currentSong.genre && (
+                      <span className="px-2.5 py-1 rounded-full bg-white/[0.05]">
+                        {currentSong.genre}
+                      </span>
+                    )}
+                    {smartShuffleActive && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF]">
+                        Smart Shuffle
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 {renderControls(false)}
               </div>

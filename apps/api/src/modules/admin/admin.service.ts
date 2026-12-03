@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ContentStatus, ReportStatus, Role } from '@prisma/client';
+import { ReportStatus, Role } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CacheService } from '../../cache/cache.service';
@@ -23,7 +23,6 @@ export class AdminService {
       favoriteSongsCount,
       favoriteArtistsCount,
       recentlyPlayedCount,
-      publishedLyricsCount,
       openReportsCount,
       storageAgg,
       youtubeQuota,
@@ -34,7 +33,6 @@ export class AdminService {
       this.prisma.favoriteSong.count(),
       this.prisma.favoriteArtist.count(),
       this.prisma.recentlyPlayed.count(),
-      this.prisma.videoLyrics.count({ where: { status: ContentStatus.PUBLISHED } }),
       this.prisma.report.count({ where: { status: ReportStatus.OPEN } }),
       this.prisma.storageAsset.aggregate({ _sum: { sizeBytes: true }, _count: true }),
       this.youtube.getQuotaStatus(),
@@ -48,7 +46,6 @@ export class AdminService {
         favoriteSongs: favoriteSongsCount,
         favoriteArtists: favoriteArtistsCount,
         listeningEvents: recentlyPlayedCount,
-        publishedLyrics: publishedLyricsCount,
         openReports: openReportsCount,
         storageAssets: storageAgg._count,
         storageBytes: storageAgg._sum.sizeBytes ?? 0,

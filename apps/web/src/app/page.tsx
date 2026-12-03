@@ -97,7 +97,7 @@ export default function LandingPage() {
             },
             {
               title: 'Personal Space',
-              desc: 'Saved favorites, collaborative playlists, listening trends, and synced multilingual lyrics.',
+              desc: 'Saved favorites, collaborative playlists, and personal listening trends.',
             },
           ].map((feat) => (
             <div

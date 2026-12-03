@@ -17,7 +17,6 @@ import { PlaybackModule } from './modules/playback/playback.module';
 import { SearchModule } from './modules/search/search.module';
 import { PlaylistsModule } from './modules/playlists/playlists.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
-import { LyricsModule } from './modules/lyrics/lyrics.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { HealthController } from './health.controller';
 
@@ -45,7 +44,6 @@ import { HealthController } from './health.controller';
     SearchModule,
     PlaylistsModule,
     AnalyticsModule,
-    LyricsModule,
     AdminModule,
   ],
   controllers: [HealthController],

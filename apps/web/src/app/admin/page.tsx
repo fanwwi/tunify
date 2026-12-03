@@ -70,7 +70,6 @@ export default function AdminDashboardPage() {
           favoriteSongs: number;
           favoriteArtists: number;
           listeningEvents: number;
-          publishedLyrics: number;
           openReports: number;
         };
         googleApiTelemetry: GoogleTelemetryData;

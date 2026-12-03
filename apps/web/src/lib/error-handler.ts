@@ -10,7 +10,6 @@ export type ErrorContext =
   | 'favorite_add'
   | 'favorite_remove'
   | 'recommendations'
-  | 'lyrics'
   | 'auth_login'
   | 'auth_register'
   | 'auth_session'
@@ -32,7 +31,6 @@ export type ErrorMessageKey =
   | 'favorite_add'
   | 'favorite_remove'
   | 'recommendations'
-  | 'lyrics_unavailable'
   | 'auth_login'
   | 'auth_register'
   | 'auth_conflict'
@@ -58,7 +56,6 @@ const MESSAGES: Record<AppLocale, Record<ErrorMessageKey, string>> = {
     favorite_add: 'Не удалось добавить песню в избранное.',
     favorite_remove: 'Не удалось удалить песню из избранного.',
     recommendations: 'Рекомендации временно недоступны. Попробуйте чуть позже.',
-    lyrics_unavailable: 'Текст для этой песни пока недоступен.',
     auth_login: 'Не удалось войти. Проверьте email и пароль.',
     auth_register: 'Не удалось создать аккаунт. Проверьте введённые данные.',
     auth_conflict: 'Аккаунт с таким email или именем пользователя уже существует.',
@@ -83,7 +80,6 @@ const MESSAGES: Record<AppLocale, Record<ErrorMessageKey, string>> = {
     favorite_add: 'Could not add the song to favorites.',
     favorite_remove: 'Could not remove the song from favorites.',
     recommendations: 'Recommendations are temporarily unavailable. Please try again shortly.',
-    lyrics_unavailable: 'Lyrics are not available for this song yet.',
     auth_login: 'Could not sign in. Please check your email and password.',
     auth_register: 'Could not create an account. Please check your details.',
     auth_conflict: 'An account with this email or username already exists.',
@@ -108,7 +104,6 @@ const MESSAGES: Record<AppLocale, Record<ErrorMessageKey, string>> = {
     favorite_add: 'Ырды тандалгандарга кошуу мүмкүн болбоду.',
     favorite_remove: 'Ырды тандалгандардан өчүрүү мүмкүн болбоду.',
     recommendations: 'Сунуштар убактылуу жеткиликсиз. Бир аздан кийин кайра аракет кылыңыз.',
-    lyrics_unavailable: 'Бул ырдын тексти азырынча жеткиликсиз.',
     auth_login: 'Кирүү мүмкүн болбоду. Email жана сырсөздү текшериңиз.',
     auth_register: 'Аккаунт түзүү мүмкүн болбоду. Киргизилген маалыматтарды текшериңиз.',
     auth_conflict: 'Мындай email же колдонуучу аты мурунтан эле бар.',
@@ -251,8 +246,6 @@ function contextFallbackKey(context: ErrorContext): ErrorMessageKey {
       return 'favorite_remove';
     case 'recommendations':
       return 'recommendations';
-    case 'lyrics':
-      return 'lyrics_unavailable';
     case 'auth_login':
       return 'auth_login';
     case 'auth_register':
@@ -419,11 +412,9 @@ export function normalizeError(
 
   if (status === 404) {
     const key: ErrorMessageKey =
-      context === 'lyrics'
-        ? 'lyrics_unavailable'
-        : context === 'playlist'
-          ? 'playlist_load'
-          : 'not_found';
+      context === 'playlist'
+        ? 'playlist_load'
+        : 'not_found';
     return {
       userMessage: getFriendlyMessage(key, locale),
       key,

@@ -4,7 +4,6 @@ import type { SmartShuffleMode, YouTubeSong } from '@/types';
 import { apiFetch } from '@/lib/api';
 
 export type RepeatMode = 'off' | 'all' | 'one';
-export type FullScreenTab = 'player' | 'lyrics';
 
 interface PlayerState {
   currentSong: YouTubeSong | null;
@@ -25,9 +24,7 @@ interface PlayerState {
   smartShuffleGenre: string | null;
   smartShuffleLoading: boolean;
   queueOpen: boolean;
-  lyricsOpen: boolean;
   fullScreenOpen: boolean;
-  fullScreenTab: FullScreenTab;
   seekRequest: number | null;
   contextType: string;
   contextId: string | null;
@@ -59,10 +56,8 @@ interface PlayerState {
   moveQueueItem: (from: number, to: number) => void;
   clearUpcomingQueue: () => void;
   toggleQueueOpen: (open?: boolean) => void;
-  toggleLyricsOpen: (open?: boolean) => void;
-  openFullScreen: (tab?: FullScreenTab) => void;
+  openFullScreen: () => void;
   closeFullScreen: () => void;
-  setFullScreenTab: (tab: FullScreenTab) => void;
   dismissCurrentRecommendation: () => void;
 }
 
@@ -124,9 +119,7 @@ export const usePlayerStore = create<PlayerState>()(
       smartShuffleGenre: null,
       smartShuffleLoading: false,
       queueOpen: false,
-      lyricsOpen: false,
       fullScreenOpen: false,
-      fullScreenTab: 'player',
       seekRequest: null,
       contextType: 'discovery',
       contextId: null,
@@ -471,23 +464,13 @@ export const usePlayerStore = create<PlayerState>()(
         }),
 
       toggleQueueOpen: (open) =>
-        set((s) => {
-          const next = open !== undefined ? open : !s.queueOpen;
-          return { queueOpen: next, lyricsOpen: next ? false : s.lyricsOpen };
-        }),
+        set((s) => ({
+          queueOpen: open !== undefined ? open : !s.queueOpen,
+        })),
 
-      toggleLyricsOpen: (open) =>
-        set((s) => {
-          const next = open !== undefined ? open : !s.lyricsOpen;
-          return { lyricsOpen: next, queueOpen: next ? false : s.queueOpen };
-        }),
-
-      openFullScreen: (tab = 'player') =>
-        set({ fullScreenOpen: true, fullScreenTab: tab }),
+      openFullScreen: () => set({ fullScreenOpen: true }),
 
       closeFullScreen: () => set({ fullScreenOpen: false }),
-
-      setFullScreenTab: (fullScreenTab) => set({ fullScreenTab }),
 
       dismissCurrentRecommendation: () => {
         const { currentSong, smartShuffleMode } = get();

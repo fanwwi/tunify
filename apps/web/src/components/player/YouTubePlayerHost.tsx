@@ -151,9 +151,7 @@ export function YouTubePlayerHost() {
     smartShuffleActive,
     smartShuffleMode,
     fullScreenOpen,
-    fullScreenTab,
     queueOpen,
-    lyricsOpen,
     setPlaying,
     setBuffering,
     setError,
@@ -328,7 +326,7 @@ export function YouTubePlayerHost() {
     }
 
     if (!enteredFs && !fullScreenOpen) {
-      openFullScreen('player');
+      openFullScreen();
     }
 
     const msg =
@@ -1126,29 +1124,25 @@ export function YouTubePlayerHost() {
       window.removeEventListener('resize', measure);
       window.removeEventListener('tunify-fs-layout-change', measure);
     };
-  }, [fullScreenOpen, fullScreenTab, currentSong?.videoId]);
+  }, [fullScreenOpen, currentSong?.videoId]);
 
   if (!currentSong) return null;
 
   // Position smoothly: dedicated right sidebar block on desktop (lg+) so it NEVER overlaps tracks,
-  // compact small dock on mobile (< lg), pixel-aligned FullScreen cinema slot, or corner Lyrics mode.
+  // compact small dock on mobile (< lg), or pixel-aligned FullScreen theater slot.
   // IMPORTANT: Always keep the official YouTube video genuinely visible and unobstructed
   // (never hidden, never display:none, never opacity:0!).
   const isSlotDocked = Boolean(fullScreenOpen && fsSlotRect);
-  const isTheaterMode = fullScreenOpen && fullScreenTab === 'player' && !isSlotDocked;
-  const isLyricsCornerMode = fullScreenOpen && !isSlotDocked && fullScreenTab === 'lyrics';
-  const isDedicatedRightPanel =
-    !fullScreenOpen && !queueOpen && !lyricsOpen;
+  const isTheaterMode = fullScreenOpen && !isSlotDocked;
+  const isDedicatedRightPanel = !fullScreenOpen && !queueOpen;
 
   const containerPositionClass = isSlotDocked
     ? 'fixed z-[55] rounded-2xl bg-[#120A1E] border border-white/10 shadow-[0_24px_80px_-14px_rgba(168,85,247,0.55)] overflow-hidden'
     : isTheaterMode
       ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)] rounded-2xl bg-[#140D20] border border-white/10 shadow-[0_24px_80px_-14px_rgba(168,85,247,0.5)] overflow-hidden'
-      : isLyricsCornerMode
-        ? 'fixed z-[55] right-2 sm:right-4 top-[62px] sm:top-[72px] w-[164px] sm:w-[216px] rounded-xl bg-[#140D20] border border-white/10 shadow-[0_12px_40px_rgba(9,7,16,0.9)] overflow-hidden'
-        : isDedicatedRightPanel
-          ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
-          : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
+      : isDedicatedRightPanel
+        ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
+        : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
 
   const slotInlineStyle: React.CSSProperties | undefined = isSlotDocked && fsSlotRect
     ? {
@@ -1201,7 +1195,7 @@ export function YouTubePlayerHost() {
           </a>
           <button
             type="button"
-            onClick={() => (fullScreenOpen ? closeFullScreen() : openFullScreen('player'))}
+            onClick={() => (fullScreenOpen ? closeFullScreen() : openFullScreen())}
             title={fullScreenOpen ? 'Dock player' : 'Expand theater mode'}
             className="p-1 rounded text-[#A196B5] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center transition"
           >
@@ -1263,7 +1257,7 @@ export function YouTubePlayerHost() {
             </button>
             <button
               type="button"
-              onClick={() => openFullScreen('player')}
+              onClick={() => openFullScreen()}
               className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] font-medium text-[#A196B5] hover:text-[#F7F4FF] inline-flex items-center justify-center gap-1.5 leading-none transition"
             >
               <Maximize2 className="w-3.5 h-3.5 shrink-0" />

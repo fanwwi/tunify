@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Play,
   Pause,
@@ -19,10 +18,7 @@ import {
   Loader2,
   AlertTriangle,
   Maximize2,
-  Mic2,
-  Sparkles,
   ThumbsDown,
-  X,
 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
 import { useAuthStore } from '@/store/auth-store';
@@ -30,7 +26,6 @@ import { apiFetch } from '@/lib/api';
 import { formatDuration } from '@/lib/format';
 import { useToast } from '@/components/providers/ToastProvider';
 import { FullScreenPlayer } from './FullScreenPlayer';
-import { LyricsPanel } from './LyricsPanel';
 import { YouTubePlayerHost } from './YouTubePlayerHost';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
 
@@ -49,7 +44,6 @@ export function PlayerBar() {
     smartShuffleActive,
     smartShuffleMode,
     queueOpen,
-    lyricsOpen,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -59,7 +53,6 @@ export function PlayerBar() {
     toggleShuffle,
     cycleRepeat,
     toggleQueueOpen,
-    toggleLyricsOpen,
     openFullScreen,
     startSmartShuffle,
     dismissCurrentRecommendation,
@@ -160,64 +153,13 @@ export function PlayerBar() {
       {/* Persistent Official Visible YouTube IFrame Player */}
       <YouTubePlayerHost />
 
-      {/* Fullscreen Theater & Lyrics Overlay */}
+      {/* Fullscreen Theater Overlay */}
       <FullScreenPlayer />
-
-      {/* Desktop Right-Side Synchronized Lyrics Drawer */}
-      <AnimatePresence>
-        {lyricsOpen && (
-          <motion.aside
-            initial={{ x: 380, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 380, opacity: 0 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-            className="hidden md:flex fixed top-0 right-0 bottom-20 z-30 w-96 bg-[#110A1E]/95 border-l border-white/[0.08] backdrop-blur-2xl flex-col p-5 overflow-hidden shadow-[-20px_0_60px_-24px_rgba(168,85,247,0.45)]"
-          >
-            {/* Subtle ambient cover-art glow inside lyrics drawer */}
-            <div
-              className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full blur-[95px] opacity-30"
-              style={{
-                background:
-                  'radial-gradient(circle, rgba(168,85,247,0.75) 0%, rgba(236,72,153,0.3) 55%, transparent 78%)',
-              }}
-            />
-            <div className="relative z-10 flex items-center justify-between mb-3">
-              <div className="min-w-0">
-                <h2 className="font-bold text-sm text-[#F7F4FF] flex items-center gap-1.5">
-                  <Mic2 className="w-3.5 h-3.5 text-[#C084FC]" />
-                  <span>Live Lyrics</span>
-                </h2>
-                <p className="text-xs text-[#A196B5] truncate max-w-[260px]">
-                  {currentSong.title} — {currentSong.artist}
-                </p>
-              </div>
-              <button
-                onClick={() => toggleLyricsOpen(false)}
-                className="p-1.5 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-              <LyricsPanel
-                videoId={currentSong.videoId}
-                title={currentSong.title}
-                artist={currentSong.artist}
-                variant="compact"
-                onExpandFullScreen={() => {
-                  toggleLyricsOpen(false);
-                  openFullScreen('lyrics');
-                }}
-              />
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
 
       {/* MOBILE COMPACT FLOATING MINI-PLAYER (< md, fits cleanly at 300px) */}
       <div className="md:hidden fixed left-2 right-2 bottom-[calc(60px+env(safe-area-inset-bottom))] z-40">
         <div
-          onClick={() => openFullScreen('player')}
+          onClick={() => openFullScreen()}
           className="relative rounded-2xl bg-[#140E20]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(9,7,16,0.9)] overflow-hidden cursor-pointer active:scale-[0.99] transition"
         >
           <div className="h-[2.5px] w-full bg-white/10">
@@ -247,14 +189,6 @@ export function PlayerBar() {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => openFullScreen('lyrics')}
-                aria-label="Open lyrics"
-                className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 rounded-full flex items-center justify-center text-[#A196B5] hover:text-[#A855F7]"
-              >
-                <Mic2 className="w-4 h-4" />
-              </button>
               <button
                 type="button"
                 onClick={handleLike}
@@ -291,8 +225,8 @@ export function PlayerBar() {
           <div className="flex items-center gap-3 min-w-0 w-[30%]">
             <button
               type="button"
-              onClick={() => openFullScreen('player')}
-              title="Expand theater & lyrics view"
+              onClick={() => openFullScreen()}
+              title="Expand theater view"
               className="relative group w-13 h-13 rounded-xl overflow-hidden shrink-0 shadow-[0_0_20px_-6px_rgba(168,85,247,0.5)]"
             >
               <img
@@ -444,23 +378,10 @@ export function PlayerBar() {
             </div>
           </div>
 
-          {/* Right: Lyrics, Fullscreen, Queue, Volume */}
+          {/* Right: Fullscreen, Queue, Volume */}
           <div className="flex items-center justify-end gap-1.5 lg:gap-2 w-[30%]">
             <button
-              onClick={() => toggleLyricsOpen()}
-              title="Lyrics"
-              aria-label="Toggle lyrics panel"
-              className={`p-2 rounded-lg transition ${
-                lyricsOpen
-                  ? 'bg-[#7C3AED]/20 text-[#A855F7]'
-                  : 'text-[#A196B5] hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Mic2 className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={() => openFullScreen('player')}
+              onClick={() => openFullScreen()}
               title="Expand Theater Mode"
               aria-label="Expand theater mode"
               className="p-2 rounded-lg text-[#A196B5] hover:text-white hover:bg-white/5 transition"

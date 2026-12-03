@@ -39,7 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, clearAuth } = useAuthStore();
   const { locale, setLocale } = useLocaleStore();
   const labels = UI_LABELS[locale] || UI_LABELS.ru;
-  const { queueOpen, lyricsOpen, currentSong } = usePlayerStore();
+  const { queueOpen, currentSong } = usePlayerStore();
   const { toast, notifyError } = useToast();
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [canInstallPwa, setCanInstallPwa] = useState(false);
@@ -246,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content Wrapper */}
       <div
         className={`relative z-10 flex-1 flex flex-col min-w-0 w-full md:pl-60 transition-all duration-300 ${
-          queueOpen || lyricsOpen
+          queueOpen
             ? 'lg:pr-96'
             : currentSong
               ? 'lg:pr-[248px]'

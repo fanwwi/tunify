@@ -144,41 +144,6 @@ export interface SmartShuffleModeInfo {
   badge: string;
 }
 
-export interface SyncedWord {
-  startMs: number;
-  endMs?: number;
-  text: string;
-}
-
-export interface SyncedLyricLine {
-  timeMs: number;
-  endMs?: number;
-  text: string;
-  words?: SyncedWord[];
-}
-
-export interface VideoLyricsEntry {
-  id: string;
-  language: string;
-  label: string;
-  format: 'PLAIN' | 'LRC' | 'WORD_TIMED';
-  content: string;
-  lines: SyncedLyricLine[];
-  isTranslation: boolean;
-  sourceProvider: string;
-  attribution: string;
-  licenseNote?: string | null;
-}
-
-export interface VideoLyricsPayload {
-  videoId: string;
-  available: boolean;
-  hasLyrics: boolean;
-  supportedLanguages: Array<{ code: string; label: string }>;
-  lyrics: VideoLyricsEntry[];
-  unavailableReason?: string | null;
-}
-
 export interface PlaylistSummary {
   id: string;
   title: string;

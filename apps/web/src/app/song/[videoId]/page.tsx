@@ -4,9 +4,8 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Play, Pause, Heart, Plus, ExternalLink, Maximize2, BadgeCheck, Mic2 } from 'lucide-react';
+import { Play, Pause, Heart, Plus, ExternalLink, BadgeCheck } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
-import { LyricsPanel } from '@/components/player/LyricsPanel';
 import { AddToPlaylistModal } from '@/components/music/AddToPlaylistModal';
 import { ApiSetupNotice } from '@/components/music/ApiSetupNotice';
 import { usePlayerStore } from '@/store/player-store';
@@ -19,7 +18,7 @@ import type { YouTubeSong } from '@/types';
 export default function SongDetailPage() {
   const params = useParams<{ videoId: string }>();
   const videoId = params.videoId;
-  const { currentSong, isPlaying, playSong, togglePlay, openFullScreen } = usePlayerStore();
+  const { currentSong, isPlaying, playSong, togglePlay } = usePlayerStore();
   const { user, likedTrackIds, toggleLikedTrackId } = useAuthStore();
   const { toast, notifyError } = useToast();
   const [playlistModal, setPlaylistModal] = useState(false);
@@ -178,36 +177,6 @@ export default function SongDetailPage() {
             </div>
           </div>
         </div>
-
-        {/* Dedicated Song Page Lyrics Section */}
-        <section className="relative overflow-hidden rounded-3xl bg-[#120B1F]/90 border border-white/[0.08] p-6 min-h-[480px] flex flex-col shadow-[0_0_70px_-28px_rgba(168,85,247,0.45)]">
-          <div
-            className="pointer-events-none absolute -top-28 right-0 w-80 h-80 rounded-full blur-[110px] opacity-30"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(168,85,247,0.75) 0%, rgba(236,72,153,0.3) 55%, transparent 78%)',
-            }}
-          />
-          <div className="relative z-10 flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-[#F7F4FF] flex items-center gap-2">
-              <Mic2 className="w-4 h-4 text-[#C084FC]" /> Live Lyrics &amp; Translations
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                if (!isCurrent) playSong(song, [song], { type: 'song_page' });
-                openFullScreen('lyrics');
-              }}
-              className="px-4 py-1.5 rounded-full bg-gradient-to-r from-[#7C3AED]/30 to-[#A855F7]/30 hover:from-[#7C3AED]/50 hover:to-[#A855F7]/50 border border-[#A855F7]/30 text-xs font-semibold text-[#E9D5FF] inline-flex items-center gap-1.5 transition"
-            >
-              <Maximize2 className="w-3.5 h-3.5" /> Fullscreen Cinema
-            </button>
-          </div>
-
-          <div className="relative z-10 h-[520px] flex flex-col">
-            <LyricsPanel videoId={videoId} title={song.title} artist={song.artist} variant="cinema" />
-          </div>
-        </section>
       </div>
 
       {playlistModal && <AddToPlaylistModal song={song} onClose={() => setPlaylistModal(false)} />}
