@@ -48,6 +48,7 @@ interface PlayerState {
   clearSeekRequest: () => void;
   nextTrack: (manualSkip?: boolean) => void;
   prevTrack: () => void;
+  syncTrackFromPlayer: (videoId: string, playlistIndex?: number) => void;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
@@ -117,7 +118,7 @@ export const usePlayerStore = create<PlayerState>()(
       volume: 0.8,
       muted: false,
       shuffle: false,
-      repeatMode: 'off',
+      repeatMode: 'all',
       smartShuffleActive: false,
       smartShuffleMode: 'my_taste',
       smartShuffleGenre: null,
@@ -144,6 +145,7 @@ export const usePlayerStore = create<PlayerState>()(
         ].slice(0, 30);
 
         const isSmart = Boolean(context?.smartShuffleMode);
+        const isSameSong = state.currentSong?.videoId === song.videoId;
 
         set({
           currentSong: song,
@@ -151,10 +153,10 @@ export const usePlayerStore = create<PlayerState>()(
           queueIndex,
           recentSongs: recent,
           isPlaying: true,
-          isBuffering: true,
+          isBuffering: !isSameSong,
           error: null,
-          currentTime: 0,
-          duration: song.durationSec || 0,
+          currentTime: isSameSong ? state.currentTime : 0,
+          duration: song.durationSec || (isSameSong ? state.duration : 0),
           contextType: context?.type || (isSmart ? 'smart_shuffle' : 'discovery'),
           contextId: context?.id || null,
           smartShuffleActive: isSmart ? true : context?.type === 'smart_shuffle',
@@ -232,10 +234,14 @@ export const usePlayerStore = create<PlayerState>()(
       togglePlay: () => {
         const { currentSong, isPlaying } = get();
         if (!currentSong) return;
-        set({ isPlaying: !isPlaying, error: null });
+        set({ isPlaying: !isPlaying, isBuffering: false, error: null });
       },
 
-      setPlaying: (isPlaying) => set({ isPlaying }),
+      setPlaying: (isPlaying) =>
+        set((state) => ({
+          isPlaying,
+          isBuffering: isPlaying ? state.isBuffering : false,
+        })),
       setBuffering: (isBuffering) => set({ isBuffering }),
       setError: (error) => set({ error, isBuffering: false }),
 
@@ -351,6 +357,48 @@ export const usePlayerStore = create<PlayerState>()(
         });
       },
 
+      syncTrackFromPlayer: (videoId, playlistIndex) => {
+        const state = get();
+        if (!videoId || state.currentSong?.videoId === videoId) return;
+        const { queue, recentSongs, smartShuffleActive, smartShuffleMode } = state;
+
+        let matchedIdx = -1;
+        if (
+          typeof playlistIndex === 'number' &&
+          playlistIndex >= 0 &&
+          playlistIndex < queue.length &&
+          queue[playlistIndex]?.videoId === videoId
+        ) {
+          matchedIdx = playlistIndex;
+        } else {
+          matchedIdx = queue.findIndex((s) => s.videoId === videoId);
+        }
+
+        if (matchedIdx < 0) return;
+        const next = queue[matchedIdx];
+        if (!next) return;
+
+        set({
+          currentSong: next,
+          queueIndex: matchedIdx,
+          recentSongs: [next, ...recentSongs.filter((s) => s.videoId !== next.videoId)].slice(0, 30),
+          isPlaying: true,
+          isBuffering: false,
+          error: null,
+          currentTime: 0,
+          duration: next.durationSec || 0,
+        });
+
+        reportPlaybackInteraction(next, 'PLAY', {
+          contextType: state.contextType,
+          smartShuffleMode: smartShuffleActive ? smartShuffleMode : null,
+        });
+
+        if (smartShuffleActive && queue.length - matchedIdx <= 3) {
+          get().extendSmartShuffleQueue();
+        }
+      },
+
       setVolume: (volume) =>
         set({ volume: Math.min(1, Math.max(0, volume)), muted: volume === 0 }),
 
@@ -458,9 +506,20 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'tunify-player-v5',
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = (persistedState || {}) as Partial<PlayerState>;
+        if (version < 2) {
+          return {
+            ...state,
+            repeatMode: state.repeatMode === 'one' ? 'one' : 'all',
+          };
+        }
+        return state;
+      },
       partialize: (state) => ({
         currentSong: state.currentSong,
-        queue: state.queue.slice(0, 40),
+        queue: state.queue.slice(0, 100),
         queueIndex: state.queueIndex,
         currentTime: state.currentTime,
         duration: state.duration,

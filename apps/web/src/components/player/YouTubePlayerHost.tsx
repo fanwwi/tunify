@@ -22,6 +22,24 @@ declare global {
 interface YTPlayerInstance {
   loadVideoById: (videoId: string, startSeconds?: number) => void;
   cueVideoById: (videoId: string, startSeconds?: number) => void;
+  loadPlaylist: (
+    playlist: string[] | { list?: string; listType?: string; index?: number; startSeconds?: number },
+    index?: number,
+    startSeconds?: number,
+  ) => void;
+  cuePlaylist: (
+    playlist: string[] | { list?: string; listType?: string; index?: number; startSeconds?: number },
+    index?: number,
+    startSeconds?: number,
+  ) => void;
+  playVideoAt: (index: number) => void;
+  nextVideo: () => void;
+  previousVideo: () => void;
+  setLoop: (loopPlaylists: boolean) => void;
+  setShuffle: (shufflePlaylist: boolean) => void;
+  getPlaylist: () => string[] | null;
+  getPlaylistIndex: () => number;
+  getVideoData: () => { video_id?: string; title?: string; author?: string };
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
@@ -102,6 +120,10 @@ export function YouTubePlayerHost() {
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const loadedVideoIdRef = useRef<string | null>(null);
+  const loadedPlaylistSigRef = useRef<string>('');
+  const loadedPlaylistCountRef = useRef<number>(0);
+  const transitioningUntilRef = useRef<number>(0);
+  const consecutiveErrorsRef = useRef<number>(0);
   const lastSavedStateRef = useRef<number>(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const wasPlayingBeforeHideRef = useRef<boolean>(false);
@@ -113,6 +135,8 @@ export function YouTubePlayerHost() {
 
   const {
     currentSong,
+    queue,
+    queueIndex,
     isPlaying,
     volume,
     muted,
@@ -335,6 +359,73 @@ export function YouTubePlayerHost() {
 
     loadedVideoIdRef.current = currentSong.videoId;
 
+    const syncNativePlaylist = (
+      target: YTPlayerInstance,
+      startSeconds = 0,
+      autoPlay = true,
+    ) => {
+      const s = usePlayerStore.getState();
+      if (!s.currentSong) return;
+
+      const isRepeatOne = s.repeatMode === 'one';
+      const ids = isRepeatOne
+        ? [s.currentSong.videoId]
+        : s.queue.length > 0
+          ? s.queue.slice(0, 200).map((q) => q.videoId)
+          : [s.currentSong.videoId];
+
+      const startIdx = isRepeatOne
+        ? 0
+        : Math.max(0, ids.indexOf(s.currentSong.videoId));
+
+      const sig = `${isRepeatOne ? 'one' : 'list'}:${ids.join(',')}`;
+      loadedPlaylistSigRef.current = sig;
+      loadedPlaylistCountRef.current = ids.length;
+      loadedVideoIdRef.current = s.currentSong.videoId;
+      transitioningUntilRef.current = Date.now() + 3500;
+
+      try {
+        if (autoPlay) {
+          target.loadPlaylist(ids, startIdx, startSeconds);
+        } else {
+          target.cuePlaylist(ids, startIdx, startSeconds);
+        }
+        target.setLoop(s.repeatMode === 'all' || s.repeatMode === 'one');
+        target.setShuffle(Boolean(s.shuffle && !s.smartShuffleActive && !isRepeatOne));
+      } catch {
+        // Fallback to single video API if playlist load fails
+        if (autoPlay) {
+          target.loadVideoById(s.currentSong.videoId, startSeconds);
+        } else {
+          target.cueVideoById(s.currentSong.videoId, startSeconds);
+        }
+      }
+    };
+
+    const reportTrackComplete = (song: typeof currentSong | null, durSec: number) => {
+      if (!song) return;
+      const dur = Math.round(durSec || song.durationSec || 0);
+      const s = usePlayerStore.getState();
+      apiFetch('/playback/event', {
+        method: 'POST',
+        body: JSON.stringify({
+          videoId: song.videoId,
+          eventType: 'COMPLETE',
+          durationPlayed: dur,
+          durationMs: dur * 1000,
+          positionMs: dur * 1000,
+          title: song.title,
+          artist: song.artist,
+          channelId: song.channelId,
+          genre: song.genre || undefined,
+          countryCode: song.countryCode || undefined,
+          language: song.language || undefined,
+          contextType: s.contextType,
+          smartShuffleMode: s.smartShuffleActive ? s.smartShuffleMode : undefined,
+        }),
+      }).catch(() => {});
+    };
+
     const player = new window.YT.Player(mountEl, {
       videoId: currentSong.videoId,
       width: '100%',
@@ -362,16 +453,27 @@ export function YouTubePlayerHost() {
           const s = usePlayerStore.getState();
           event.target.setVolume(Math.round(s.volume * 100));
           if (s.muted) event.target.mute();
-          // Restore saved position if reopening app/PWA mid-track
-          if (s.currentTime > 2 && s.currentTime < (s.duration || s.currentSong?.durationSec || 99999) - 3) {
-            try {
-              event.target.seekTo(s.currentTime, true);
-            } catch {
-              // ignore
+
+          const resumeSec =
+            s.currentTime > 2 &&
+            s.currentTime < (s.duration || s.currentSong?.durationSec || 99999) - 3
+              ? Math.floor(s.currentTime)
+              : 0;
+
+          // Load full queue natively into YouTube IFrame so background tabs advance & loop without pausing!
+          if (s.queue.length > 1 || s.repeatMode === 'all' || s.repeatMode === 'one') {
+            syncNativePlaylist(event.target, resumeSec, s.isPlaying);
+          } else {
+            if (resumeSec > 0) {
+              try {
+                event.target.seekTo(resumeSec, true);
+              } catch {
+                // ignore
+              }
             }
-          }
-          if (s.isPlaying) {
-            event.target.playVideo();
+            if (s.isPlaying) {
+              event.target.playVideo();
+            }
           }
         },
         onStateChange: (event) => {
@@ -380,45 +482,127 @@ export function YouTubePlayerHost() {
           // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
           if (state === 1) {
             lastPlayingAtRef.current = Date.now();
-            s.setBuffering(false);
-            s.setError(null);
-            if (!s.isPlaying) s.setPlaying(true);
-            const dur = event.target.getDuration?.() || s.currentSong?.durationSec || 0;
+            consecutiveErrorsRef.current = 0;
+
+            // Detect native YouTube playlist auto-advance (works seamlessly in background Chrome tabs!)
+            const liveVideoId = event.target.getVideoData?.()?.video_id;
+            const livePlaylistIdx = event.target.getPlaylistIndex?.();
+            if (liveVideoId && liveVideoId !== loadedVideoIdRef.current) {
+              if (s.currentSong && s.currentSong.videoId === loadedVideoIdRef.current) {
+                reportTrackComplete(s.currentSong, s.duration || s.currentSong.durationSec || 0);
+              }
+              loadedVideoIdRef.current = liveVideoId;
+              s.syncTrackFromPlayer(liveVideoId, livePlaylistIdx);
+            }
+
+            const fresh = usePlayerStore.getState();
+            fresh.setBuffering(false);
+            fresh.setError(null);
+            if (!fresh.isPlaying) fresh.setPlaying(true);
+            try {
+              event.target.setLoop(fresh.repeatMode === 'all' || fresh.repeatMode === 'one');
+            } catch {
+              // ignore
+            }
+            const dur = event.target.getDuration?.() || fresh.currentSong?.durationSec || 0;
             const cur = event.target.getCurrentTime?.() || 0;
-            s.setProgress(cur, dur);
+            fresh.setProgress(cur, dur);
           } else if (state === 2) {
             s.setBuffering(false);
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-              // Browser/OS auto-paused YouTube iframe on backgrounding — remember active playback
+            const inTransition = Date.now() < transitioningUntilRef.current;
+            const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+            if (inTransition && s.isPlaying) {
+              // Ignore transient PAUSED emitted during playlist track switch and resume
+              try {
+                event.target.playVideo();
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            if (isHidden) {
               wasPlayingBeforeHideRef.current = true;
             }
             if (s.isPlaying) s.setPlaying(false);
           } else if (state === 3) {
             s.setBuffering(true);
-          } else if (state === 0) {
-            // Video ended naturally -> record COMPLETE and advance
-            if (s.currentSong) {
-              const dur = Math.round(event.target.getDuration?.() || s.currentSong.durationSec || 0);
-              apiFetch('/playback/event', {
-                method: 'POST',
-                body: JSON.stringify({
-                  videoId: s.currentSong.videoId,
-                  eventType: 'COMPLETE',
-                  durationPlayed: dur,
-                  durationMs: dur * 1000,
-                  positionMs: dur * 1000,
-                  title: s.currentSong.title,
-                  artist: s.currentSong.artist,
-                  channelId: s.currentSong.channelId,
-                  genre: s.currentSong.genre || undefined,
-                  countryCode: s.currentSong.countryCode || undefined,
-                  language: s.currentSong.language || undefined,
-                  contextType: s.contextType,
-                  smartShuffleMode: s.smartShuffleActive ? s.smartShuffleMode : undefined,
-                }),
-              }).catch(() => {});
+            const liveVideoId = event.target.getVideoData?.()?.video_id;
+            const livePlaylistIdx = event.target.getPlaylistIndex?.();
+            if (liveVideoId && liveVideoId !== loadedVideoIdRef.current) {
+              loadedVideoIdRef.current = liveVideoId;
+              s.syncTrackFromPlayer(liveVideoId, livePlaylistIdx);
             }
-            s.nextTrack(false);
+          } else if (state === 5) {
+            // CUED: in background Chrome tabs, YouTube sometimes cues instead of auto-playing
+            if (s.isPlaying) {
+              try {
+                event.target.playVideo();
+              } catch {
+                // ignore
+              }
+            } else {
+              s.setBuffering(false);
+            }
+          } else if (state === -1) {
+            if (!s.isPlaying) s.setBuffering(false);
+          } else if (state === 0) {
+            s.setBuffering(false);
+            // Video ended naturally
+            const prevSong = s.currentSong;
+            reportTrackComplete(prevSong, event.target.getDuration?.() || prevSong?.durationSec || 0);
+
+            if (s.repeatMode === 'one' && prevSong) {
+              transitioningUntilRef.current = Date.now() + 2500;
+              try {
+                event.target.seekTo(0, true);
+                event.target.playVideo();
+              } catch {
+                // ignore
+              }
+              return;
+            }
+
+            if (loadedPlaylistCountRef.current <= 1) {
+              if (s.repeatMode === 'all' && prevSong) {
+                transitioningUntilRef.current = Date.now() + 2500;
+                try {
+                  event.target.seekTo(0, true);
+                  event.target.playVideo();
+                } catch {
+                  // ignore
+                }
+              } else {
+                s.nextTrack(false);
+              }
+              return;
+            }
+
+            // Multi-track native YouTube playlist automatically advances & loops inside the iframe.
+            // Keep a short safety fallback in case YouTube stays on ENDED/CUED.
+            transitioningUntilRef.current = Date.now() + 4000;
+            const endedVideoId = prevSong?.videoId;
+            window.setTimeout(() => {
+              const p = playerRef.current;
+              const curState = usePlayerStore.getState();
+              if (!p || !curState.isPlaying) return;
+              try {
+                const ytState = p.getPlayerState?.();
+                const ytVid = p.getVideoData?.()?.video_id;
+                if (ytState === 0 || (ytState === 5 && ytVid === endedVideoId)) {
+                  if (curState.repeatMode === 'all') {
+                    p.setLoop(true);
+                    p.nextVideo();
+                    p.playVideo();
+                  } else {
+                    curState.nextTrack(false);
+                  }
+                } else if (ytState === 5 || ytState === -1) {
+                  p.playVideo();
+                }
+              } catch {
+                // ignore
+              }
+            }, 900);
           }
         },
         onError: (event) => {
@@ -426,12 +610,24 @@ export function YouTubePlayerHost() {
           const code = event.data;
           let msg = 'This YouTube video cannot be played right now.';
           if (code === 101 || code === 150) {
-            msg = 'The video owner restricted embedded playback. Open on YouTube or skip to next.';
+            msg = 'The video owner restricted embedded playback. Skipping to next track...';
           } else if (code === 100) {
-            msg = 'This video is no longer available on YouTube.';
+            msg = 'This video is no longer available on YouTube. Skipping to next track...';
           }
+          consecutiveErrorsRef.current += 1;
           s.setError(msg);
-          s.setPlaying(false);
+          if (s.queue.length > 1 && consecutiveErrorsRef.current <= 5) {
+            transitioningUntilRef.current = Date.now() + 3000;
+            window.setTimeout(() => {
+              try {
+                playerRef.current?.nextVideo();
+              } catch {
+                usePlayerStore.getState().nextTrack(false);
+              }
+            }, 600);
+          } else {
+            s.setPlaying(false);
+          }
         },
       },
     });
@@ -453,40 +649,106 @@ export function YouTubePlayerHost() {
       pipWindowRef.current = null;
       playerRef.current = null;
       loadedVideoIdRef.current = null;
+      loadedPlaylistSigRef.current = '';
+      loadedPlaylistCountRef.current = 0;
     };
   }, []);
 
-  // Load new video when currentSong changes
+  // Sync queue / currentSong / repeatMode changes into YouTube's native playlist
   useEffect(() => {
     if (!playerReady || !playerRef.current || !currentSong) return;
-    if (loadedVideoIdRef.current !== currentSong.videoId) {
-      loadedVideoIdRef.current = currentSong.videoId;
-      try {
-        if (isPlaying) {
-          playerRef.current.loadVideoById(currentSong.videoId, 0);
-        } else {
-          playerRef.current.cueVideoById(currentSong.videoId, 0);
+    const p = playerRef.current;
+
+    const isRepeatOne = repeatMode === 'one';
+    const ids = isRepeatOne
+      ? [currentSong.videoId]
+      : queue.length > 0
+        ? queue.slice(0, 200).map((q) => q.videoId)
+        : [currentSong.videoId];
+    const desiredSig = `${isRepeatOne ? 'one' : 'list'}:${ids.join(',')}`;
+
+    try {
+      // 1. If the user switched to a different track
+      if (loadedVideoIdRef.current !== currentSong.videoId) {
+        loadedVideoIdRef.current = currentSong.videoId;
+        transitioningUntilRef.current = Date.now() + 3500;
+
+        if (desiredSig === loadedPlaylistSigRef.current && ids.length > 1) {
+          // Same queue: jump cleanly inside YouTube's loaded playlist
+          const ytList = p.getPlaylist?.();
+          const ytIdx = Array.isArray(ytList) ? ytList.indexOf(currentSong.videoId) : -1;
+          const targetIdx = ytIdx >= 0 ? ytIdx : Math.max(0, ids.indexOf(currentSong.videoId));
+          p.playVideoAt(targetIdx);
+          if (!isPlaying) p.pauseVideo();
+          return;
         }
-      } catch {
-        // ignore transient player init errors
+
+        // Different queue (or repeatMode === 'one'): load native playlist so background auto-loop works
+        const startIdx = isRepeatOne ? 0 : Math.max(0, ids.indexOf(currentSong.videoId));
+        loadedPlaylistSigRef.current = desiredSig;
+        loadedPlaylistCountRef.current = ids.length;
+        if (isPlaying) {
+          p.loadPlaylist(ids, startIdx, 0);
+        } else {
+          p.cuePlaylist(ids, startIdx, 0);
+        }
+        p.setLoop(repeatMode === 'all' || repeatMode === 'one');
+        p.setShuffle(Boolean(shuffle && !smartShuffleActive && !isRepeatOne));
+        return;
       }
+
+      // 2. Same track is playing, but repeatMode switched to/from 'one' or queue was updated
+      if (desiredSig !== loadedPlaylistSigRef.current) {
+        const curTime = Math.floor(p.getCurrentTime?.() || 0);
+        const startIdx = isRepeatOne ? 0 : Math.max(0, ids.indexOf(currentSong.videoId));
+        loadedPlaylistSigRef.current = desiredSig;
+        loadedPlaylistCountRef.current = ids.length;
+        transitioningUntilRef.current = Date.now() + 3500;
+        if (isPlaying) {
+          p.loadPlaylist(ids, startIdx, curTime);
+        } else {
+          p.cuePlaylist(ids, startIdx, curTime);
+        }
+        p.setLoop(repeatMode === 'all' || repeatMode === 'one');
+        p.setShuffle(Boolean(shuffle && !smartShuffleActive && !isRepeatOne));
+      }
+    } catch {
+      // ignore transient player errors
     }
-  }, [currentSong?.videoId, playerReady]);
+  }, [currentSong?.videoId, queue, queueIndex, repeatMode, playerReady]);
+
+  // Keep YouTube native loop & shuffle flags synced without interrupting current song
+  useEffect(() => {
+    if (!playerReady || !playerRef.current) return;
+    try {
+      playerRef.current.setLoop(repeatMode === 'all' || repeatMode === 'one');
+      playerRef.current.setShuffle(Boolean(shuffle && !smartShuffleActive && repeatMode !== 'one'));
+    } catch {
+      // ignore
+    }
+  }, [repeatMode, shuffle, smartShuffleActive, playerReady]);
 
   // Play / Pause sync
   useEffect(() => {
     if (!playerReady || !playerRef.current || !currentSong) return;
     try {
       const ytState = playerRef.current.getPlayerState?.();
-      if (isPlaying && ytState !== 1 && ytState !== 3) {
-        playerRef.current.playVideo();
-      } else if (!isPlaying && ytState === 1) {
-        playerRef.current.pauseVideo();
+      if (isPlaying) {
+        if (ytState === 1) {
+          setBuffering(false);
+        } else if (ytState !== 3) {
+          playerRef.current.playVideo();
+        }
+      } else {
+        setBuffering(false);
+        if (ytState === 1) {
+          playerRef.current.pauseVideo();
+        }
       }
     } catch {
       // ignore
     }
-  }, [isPlaying, playerReady, currentSong?.videoId]);
+  }, [isPlaying, playerReady, currentSong?.videoId, setBuffering]);
 
   // Volume & Mute sync
   useEffect(() => {
@@ -514,7 +776,7 @@ export function YouTubePlayerHost() {
     clearSeekRequest();
   }, [seekRequest, playerReady, clearSeekRequest]);
 
-  // Poll current playback time for scrubber & synchronized LRC lyrics
+  // Poll current playback time & reconcile real YT player state (prevents stuck buffering spinner)
   useEffect(() => {
     if (!playerReady || !currentSong) return;
     const interval = setInterval(() => {
@@ -522,10 +784,25 @@ export function YouTubePlayerHost() {
       if (!p) return;
       try {
         const state = p.getPlayerState?.();
-        if (state === 1 || state === 2) {
+        const store = usePlayerStore.getState();
+        if (state === 1) {
+          if (store.isBuffering) store.setBuffering(false);
+          if (!store.isPlaying) store.setPlaying(true);
           const cur = p.getCurrentTime?.() || 0;
           const dur = p.getDuration?.() || currentSong.durationSec || 0;
-          usePlayerStore.getState().setProgress(cur, dur);
+          store.setProgress(cur, dur);
+        } else if (state === 2) {
+          if (store.isBuffering) store.setBuffering(false);
+          if (store.isPlaying && Date.now() >= transitioningUntilRef.current) {
+            store.setPlaying(false);
+          }
+          const cur = p.getCurrentTime?.() || 0;
+          const dur = p.getDuration?.() || currentSong.durationSec || 0;
+          store.setProgress(cur, dur);
+        } else if (state === 5 || state === -1 || state === 0) {
+          if (store.isBuffering && !store.isPlaying) {
+            store.setBuffering(false);
+          }
         }
       } catch {
         // ignore

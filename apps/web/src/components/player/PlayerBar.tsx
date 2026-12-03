@@ -260,7 +260,7 @@ export function PlayerBar() {
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 className="w-9 h-9 min-[360px]:w-10 min-[360px]:h-10 rounded-full bg-[#7C3AED] text-[#F7F4FF] flex items-center justify-center tunify-btn-glow"
               >
-                {isBuffering ? (
+                {isBuffering && isPlaying ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : isPlaying ? (
                   <Pause className="w-4 h-4 fill-current" />
@@ -383,7 +383,7 @@ export function PlayerBar() {
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 className="w-10 h-10 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] flex items-center justify-center transition shadow-lg shadow-violet-500/30"
               >
-                {isBuffering ? (
+                {isBuffering && isPlaying ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : isPlaying ? (
                   <Pause className="w-5 h-5 fill-current" />

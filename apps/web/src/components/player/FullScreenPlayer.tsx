@@ -289,7 +289,7 @@ export function FullScreenPlayer() {
                     aria-label={isPlaying ? 'Pause' : 'Play'}
                     className="w-12 h-12 min-[360px]:w-14 min-[360px]:h-14 sm:w-16 sm:h-16 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] flex items-center justify-center tunify-btn-glow transition active:scale-95"
                   >
-                    {isBuffering ? (
+                    {isBuffering && isPlaying ? (
                       <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" />
                     ) : isPlaying ? (
                       <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
