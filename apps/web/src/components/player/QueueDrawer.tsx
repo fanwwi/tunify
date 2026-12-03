@@ -149,7 +149,7 @@ export function QueueDrawer() {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                        <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0">
                           <button
                             onClick={() => moveQueueItem(realIdx, Math.max(queueIndex + 1, realIdx - 1))}
                             className="p-1 text-[#A196B5] hover:text-white"

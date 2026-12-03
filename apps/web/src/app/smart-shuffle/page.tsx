@@ -84,7 +84,7 @@ export default function SmartShufflePage() {
               Adapts to your favorites, replays, skips, genres, and regional listening.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setRefreshTick((t) => t + 1)}

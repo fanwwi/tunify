@@ -67,8 +67,8 @@ export default function ProfilePage() {
         <div className="py-20 text-center text-sm text-[#A196B5]">Loading profile...</div>
       ) : (
         <div className="space-y-9">
-          <section className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/22 via-[#150E22] to-[#0E0917] p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6 tunify-glow-soft">
-            <div className="w-28 h-28 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-3xl font-bold text-white shrink-0 tunify-glow">
+          <section className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/22 via-[#150E22] to-[#0E0917] p-4 min-[360px]:p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-6 tunify-glow-soft">
+            <div className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-3xl font-bold text-white shrink-0 tunify-glow">
               {profile.avatarUrl ? (
                 <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -76,18 +76,18 @@ export default function ProfilePage() {
               )}
             </div>
 
-            <div className="flex-1 text-center sm:text-left">
-              <span className="text-xs font-medium text-[#D8B4FE]/80">
+            <div className="flex-1 min-w-0 text-center sm:text-left">
+              <span className="text-xs font-medium text-[#D8B4FE]/80 break-all">
                 @{profile.username}
               </span>
-              <h1 className="text-3xl md:text-4xl font-bold text-[#F7F4FF] mt-1 tracking-tight">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[#F7F4FF] mt-1 tracking-tight break-words">
                 {profile.displayName}
               </h1>
               {profile.bio && (
-                <p className="text-sm text-[#A196B5] mt-2 max-w-xl">{profile.bio}</p>
+                <p className="text-sm text-[#A196B5] mt-2 max-w-xl break-words">{profile.bio}</p>
               )}
 
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-[#A196B5] mt-4">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5 text-xs text-[#A196B5] mt-4">
                 <span><strong className="text-[#F7F4FF]">{profile.counts.playlists}</strong> Playlists</span>
                 <span><strong className="text-[#F7F4FF]">{profile.counts.likedTracks}</strong> Favorites</span>
                 <span><strong className="text-[#F7F4FF]">{profile.counts.followers}</strong> Followers</span>
@@ -95,7 +95,7 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
               <Link
                 href="/history"
                 className="px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium leading-none text-[#F7F4FF] inline-flex items-center gap-2 transition"
@@ -133,12 +133,12 @@ export default function ProfilePage() {
           {profile.publicPlaylists.length > 0 && (
             <section>
               <h2 className="text-lg font-bold text-[#F7F4FF] mb-4">Public Playlists</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
                 {profile.publicPlaylists.map((pl) => (
                   <Link
                     key={pl.id}
                     href={`/playlists/${pl.id}`}
-                    className="rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-4 space-y-3 transition"
+                    className="rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-3 sm:p-4 space-y-2.5 sm:space-y-3 transition min-w-0"
                   >
                     <div className="aspect-square rounded-xl bg-[#7C3AED]/18 overflow-hidden flex items-center justify-center">
                       {pl.coverUrl ? (

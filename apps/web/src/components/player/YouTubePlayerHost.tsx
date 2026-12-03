@@ -1164,8 +1164,8 @@ export function YouTubePlayerHost() {
     : isTheaterMode
       ? 'fixed z-[55] left-1/2 -translate-x-1/2 top-[68px] sm:top-[76px] w-[min(94vw,760px)] rounded-2xl bg-[#140D20] border border-white/10 shadow-[0_24px_80px_-14px_rgba(168,85,247,0.5)] overflow-hidden'
       : isDedicatedRightPanel
-        ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
-        : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[156px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
+        ? 'fixed z-40 bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 md:right-4 w-[144px] min-[360px]:w-[172px] sm:w-[196px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.85)] overflow-hidden lg:z-30 lg:top-0 lg:bottom-20 lg:right-0 lg:w-[248px] lg:rounded-none lg:bg-[#0F0A18]/90 lg:backdrop-blur-2xl lg:shadow-none lg:p-3.5 lg:flex lg:flex-col'
+        : 'fixed z-[45] bottom-[calc(122px+env(safe-area-inset-bottom))] md:bottom-[92px] right-2 lg:right-4 w-[144px] min-[360px]:w-[172px] sm:w-[196px] lg:w-[216px] rounded-xl bg-[#140D20] shadow-[0_10px_32px_rgba(9,7,16,0.9)] overflow-hidden';
 
   const slotInlineStyle: React.CSSProperties | undefined = isSlotDocked && fsSlotRect
     ? {

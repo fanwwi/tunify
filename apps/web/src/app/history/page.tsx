@@ -121,7 +121,7 @@ export default function TasteAndHistoryPage() {
           </div>
 
           {/* Listening Trends Chart */}
-          <div className="rounded-3xl bg-white/[0.025] p-5">
+          <div className="rounded-3xl bg-white/[0.025] p-3.5 sm:p-5">
             <h2 className="text-sm font-semibold text-[#F7F4FF] mb-4">
               14-Day Listening Trends
             </h2>
@@ -229,19 +229,19 @@ export default function TasteAndHistoryPage() {
                   {taste.favoriteArtists.slice(0, 8).map((a) => (
                     <div
                       key={a.name}
-                      className="flex items-center justify-between text-xs py-1.5"
+                      className="flex items-center justify-between gap-2 text-xs py-1.5 min-w-0"
                     >
                       {a.channelId ? (
                         <Link
                           href={`/channel/${a.channelId}?name=${encodeURIComponent(a.name)}`}
-                          className="font-medium text-[#F7F4FF] hover:text-[#D8B4FE]"
+                          className="font-medium text-[#F7F4FF] hover:text-[#D8B4FE] truncate min-w-0"
                         >
                           {a.name}
                         </Link>
                       ) : (
-                        <span className="font-medium text-[#F7F4FF]">{a.name}</span>
+                        <span className="font-medium text-[#F7F4FF] truncate min-w-0">{a.name}</span>
                       )}
-                      <span className="text-[#A196B5]">
+                      <span className="text-[#A196B5] shrink-0">
                         {a.plays} plays · {a.likes} likes
                       </span>
                     </div>
@@ -259,10 +259,10 @@ export default function TasteAndHistoryPage() {
                   {taste.recentlyDiscoveredArtists.map((a) => (
                     <div
                       key={a.name}
-                      className="flex items-center justify-between text-xs py-1.5"
+                      className="flex items-center justify-between gap-2 text-xs py-1.5 min-w-0"
                     >
-                      <span className="font-medium text-[#F7F4FF]">{a.name}</span>
-                      <span className="text-[11px] text-[#A196B5]">
+                      <span className="font-medium text-[#F7F4FF] truncate min-w-0">{a.name}</span>
+                      <span className="text-[11px] text-[#A196B5] shrink-0">
                         {new Date(a.discoveredAt).toLocaleDateString()}
                       </span>
                     </div>

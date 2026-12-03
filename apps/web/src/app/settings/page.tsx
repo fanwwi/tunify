@@ -285,14 +285,14 @@ export default function SettingsPage() {
             </h1>
 
             {/* Interface Language */}
-            <div className="rounded-2xl bg-white/[0.025] p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
+            <div className="rounded-2xl bg-white/[0.025] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-base font-semibold text-[#F7F4FF]">Language</h2>
                 <p className="text-xs text-[#A196B5] mt-0.5">
                   Русский, English, or Кыргызча for notifications and messages.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {([
                   { code: 'ru', label: 'Русский' },
                   { code: 'en', label: 'English' },
@@ -315,13 +315,13 @@ export default function SettingsPage() {
             </div>
 
             {/* Email Verification */}
-            <div className="rounded-2xl bg-white/[0.025] p-5 space-y-3">
+            <div className="rounded-2xl bg-white/[0.025] p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#F7F4FF]">Email Verification</h2>
                 {user.emailVerified ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium leading-none">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium leading-none max-w-full">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Verified ({user.email})</span>
+                    <span className="truncate">Verified ({user.email})</span>
                   </span>
                 ) : (
                   <button
@@ -363,10 +363,10 @@ export default function SettingsPage() {
             {/* Profile & Avatar */}
             <form
               onSubmit={handleSaveProfile}
-              className="rounded-2xl bg-white/[0.025] p-5 sm:p-6 space-y-4"
+              className="rounded-2xl bg-white/[0.025] p-4 sm:p-6 space-y-4"
             >
               <h2 className="text-base font-semibold text-[#F7F4FF]">Profile</h2>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3.5 sm:gap-4">
                 <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center text-2xl font-bold text-white shrink-0 tunify-glow">
                   {user.profile?.avatarUrl ? (
                     <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />

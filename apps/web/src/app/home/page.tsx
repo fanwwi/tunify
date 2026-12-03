@@ -109,16 +109,16 @@ export default function HomePage() {
               {user?.profile?.displayName ? `, ${user.profile.displayName}` : ''}
             </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/popular"
-              className="px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#D8B4FE] inline-flex items-center transition"
+              className="px-3.5 sm:px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#D8B4FE] inline-flex items-center transition"
             >
               Popular Charts
             </Link>
             <Link
               href="/explore"
-              className="px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#F7F4FF] inline-flex items-center transition"
+              className="px-3.5 sm:px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] text-xs font-medium leading-none text-[#F7F4FF] inline-flex items-center transition"
             >
               All Regions
             </Link>
@@ -147,12 +147,12 @@ export default function HomePage() {
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3">
               {home.featuredCategories.map((cat) => (
                 <Link
                   key={cat.slug}
                   href={`/explore?category=${cat.slug}`}
-                  className="group rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] p-4 transition flex flex-col justify-between min-h-[82px]"
+                  className="group rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] p-3 sm:p-4 transition flex flex-col justify-between min-h-[78px] min-w-0"
                 >
                   <span
                     className="w-2 h-2 rounded-full"
@@ -235,14 +235,14 @@ export default function HomePage() {
                 Featured across global and regional feeds
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
               {home.sections.popularArtists.slice(0, 6).map((artist) => (
                 <Link
                   key={artist.channelId}
                   href={`/channel/${artist.channelId}?name=${encodeURIComponent(artist.name)}`}
-                  className="group rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-4 text-center transition"
+                  className="group rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] p-3 sm:p-4 text-center transition min-w-0"
                 >
-                  <div className="w-20 h-20 mx-auto rounded-full overflow-hidden mb-3 bg-[#0D0916] shadow-[0_0_24px_-8px_rgba(168,85,247,0.45)]">
+                  <div className="w-16 h-16 min-[360px]:w-20 min-[360px]:h-20 mx-auto rounded-full overflow-hidden mb-2.5 sm:mb-3 bg-[#0D0916] shadow-[0_0_24px_-8px_rgba(168,85,247,0.45)]">
                     {artist.thumbnailUrl ? (
                       <img
                         src={artist.thumbnailUrl}

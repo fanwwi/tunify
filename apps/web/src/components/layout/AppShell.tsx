@@ -275,7 +275,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label="Language"
               value={locale}
               onChange={(e) => setLocale(e.target.value as AppLocale)}
-              className="rounded-full bg-white/[0.04] hover:bg-white/[0.07] px-2 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-semibold text-[#D8B4FE] focus:outline-none cursor-pointer transition"
+              className="rounded-full bg-white/[0.04] hover:bg-white/[0.07] px-1.5 min-[360px]:px-2.5 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-semibold text-[#D8B4FE] focus:outline-none cursor-pointer transition"
             >
               <option value="ru" className="bg-[#171020]">RU</option>
               <option value="en" className="bg-[#171020]">EN</option>
@@ -284,14 +284,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/smart-shuffle"
-              className="md:hidden p-1.5 sm:p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20 inline-flex items-center justify-center shrink-0"
+              className="hidden min-[380px]:inline-flex md:hidden p-1.5 sm:p-2 rounded-full text-[#D8B4FE] bg-[#7C3AED]/20 items-center justify-center shrink-0"
               title="Smart Shuffle"
             >
               <Shuffle className="w-4 h-4" />
             </Link>
             <Link
               href="/popular"
-              className="hidden min-[380px]:inline-flex md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] items-center justify-center shrink-0"
+              className="hidden min-[430px]:inline-flex md:hidden p-2 rounded-full text-[#A196B5] hover:text-[#D8B4FE] items-center justify-center shrink-0"
               title="Popular"
             >
               <Flame className="w-4 h-4" />
@@ -347,13 +347,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <Link
                   href="/login"
-                  className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium text-[#D8B4FE] hover:text-white transition leading-none inline-flex items-center whitespace-nowrap"
+                  className="px-2 min-[360px]:px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium text-[#D8B4FE] hover:text-white transition leading-none inline-flex items-center whitespace-nowrap"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
-                  className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition tunify-btn-glow leading-none inline-flex items-center whitespace-nowrap"
+                  className="px-2.5 min-[360px]:px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold bg-[#7C3AED] hover:bg-[#A855F7] text-[#F7F4FF] transition tunify-btn-glow leading-none inline-flex items-center whitespace-nowrap"
                 >
                   Sign Up
                 </Link>

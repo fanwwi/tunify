@@ -64,21 +64,32 @@ export function TunifyWordmark({
   showSlogan = false,
   className = '',
 }: {
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'responsive';
   showSlogan?: boolean;
   className?: string;
 }) {
-  const iconSize = size === 'sm' ? 28 : size === 'lg' ? 42 : 34;
+  const isResponsive = size === 'responsive';
+  const iconSize = size === 'sm' ? 26 : size === 'lg' ? 42 : 34;
   const textClass =
     size === 'sm'
-      ? 'text-sm tracking-[0.22em]'
+      ? 'text-[13px] min-[360px]:text-sm tracking-[0.16em] min-[360px]:tracking-[0.22em]'
       : size === 'lg'
         ? 'text-2xl tracking-[0.26em]'
-        : 'text-base tracking-[0.24em]';
+        : isResponsive
+          ? 'text-[13px] min-[360px]:text-sm sm:text-base tracking-[0.16em] min-[360px]:tracking-[0.22em] sm:tracking-[0.24em]'
+          : 'text-base tracking-[0.24em]';
+  const hasDisplayOverride = /\b(hidden|block|flex|inline-flex|grid)\b/.test(className);
 
   return (
-    <div className={`inline-flex items-center gap-2.5 select-none ${className}`}>
-      <TunifyLogoMark size={iconSize} className="shrink-0 shadow-[0_0_20px_-4px_rgba(168,85,247,0.55)] rounded-[10px]" />
+    <div
+      className={`${hasDisplayOverride ? '' : 'inline-flex '}items-center gap-1.5 min-[360px]:gap-2.5 select-none shrink-0 ${className}`.trim()}
+    >
+      <TunifyLogoMark
+        size={iconSize}
+        className={`shrink-0 shadow-[0_0_20px_-4px_rgba(168,85,247,0.55)] rounded-[10px] ${
+          isResponsive ? 'w-[26px] h-[26px] sm:w-[34px] sm:h-[34px]' : ''
+        }`}
+      />
       <div className="flex flex-col leading-none">
         <span className={`font-bold text-[#F7F4FF] flex items-center ${textClass}`}>
           TUNIFY

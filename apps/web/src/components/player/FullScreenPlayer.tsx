@@ -111,7 +111,7 @@ export function FullScreenPlayer() {
   };
 
   const renderControls = () => (
-    <div className="w-full shrink-0 rounded-3xl bg-white/[0.03] border border-white/[0.07] backdrop-blur-xl p-5 sm:p-7 space-y-5 sm:space-y-6 shadow-[0_16px_60px_-24px_rgba(124,58,237,0.45)]">
+    <div className="w-full shrink-0 rounded-2xl sm:rounded-3xl bg-white/[0.03] border border-white/[0.07] backdrop-blur-xl p-3.5 min-[360px]:p-4 sm:p-6 space-y-3.5 sm:space-y-4 shadow-[0_16px_60px_-24px_rgba(124,58,237,0.45)]">
       {/* Title, Artist & Quick Actions */}
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0 flex-1">
@@ -119,7 +119,7 @@ export function FullScreenPlayer() {
             <Link
               href={`/song/${currentSong.videoId}`}
               onClick={closeFullScreen}
-              className="text-lg sm:text-2xl font-bold text-[#F7F4FF] hover:text-[#E9D5FF] truncate block tracking-tight transition"
+              className="text-base min-[360px]:text-lg sm:text-2xl font-bold text-[#F7F4FF] hover:text-[#E9D5FF] truncate block tracking-tight transition"
             >
               {currentSong.title}
             </Link>
@@ -138,13 +138,13 @@ export function FullScreenPlayer() {
             type="button"
             onClick={handleLike}
             aria-label="Favorite song"
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition ${
+            className={`w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 rounded-full flex items-center justify-center transition ${
               isLiked
                 ? 'text-[#C084FC] bg-[#A855F7]/15 shadow-[0_0_24px_-4px_rgba(192,132,252,0.75)]'
                 : 'text-[#A196B5] hover:text-white hover:bg-white/[0.07]'
             }`}
           >
-            <Heart className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+            <Heart className={`w-4 h-4 min-[360px]:w-5 min-[360px]:h-5 ${isLiked ? 'fill-current' : ''}`} />
           </button>
           <button
             type="button"
@@ -156,9 +156,9 @@ export function FullScreenPlayer() {
               setPlaylistModal(true);
             }}
             aria-label="Add to playlist"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#A196B5] hover:text-white hover:bg-white/[0.07] transition"
+            className="w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 rounded-full flex items-center justify-center text-[#A196B5] hover:text-white hover:bg-white/[0.07] transition"
           >
-            <Plus className="w-5 h-5" />
+            <Plus className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
           </button>
         </div>
       </div>
@@ -195,7 +195,7 @@ export function FullScreenPlayer() {
           type="button"
           onClick={toggleShuffle}
           aria-label="Shuffle"
-          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition ${
+          className={`w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition ${
             shuffle || smartShuffleActive
               ? 'text-[#C084FC] bg-[#7C3AED]/15'
               : 'text-[#A196B5] hover:text-white hover:bg-white/[0.06]'
@@ -207,7 +207,7 @@ export function FullScreenPlayer() {
           type="button"
           onClick={prevTrack}
           aria-label="Previous"
-          className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#F7F4FF] hover:bg-white/10 transition"
+          className="w-9 h-9 min-[360px]:w-10 min-[360px]:h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#F7F4FF] hover:bg-white/10 transition"
         >
           <SkipBack className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
         </button>
@@ -215,7 +215,7 @@ export function FullScreenPlayer() {
           type="button"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-gradient-to-br from-[#9333EA] via-[#7C3AED] to-[#C084FC] hover:brightness-110 text-[#FFFFFF] flex items-center justify-center shadow-[0_0_40px_-4px_rgba(168,85,247,0.9)] transition active:scale-95"
+          className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-[#9333EA] via-[#7C3AED] to-[#C084FC] hover:brightness-110 text-[#FFFFFF] flex items-center justify-center shadow-[0_0_40px_-4px_rgba(168,85,247,0.9)] transition active:scale-95"
         >
           {isBuffering && isPlaying ? (
             <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" />
@@ -229,7 +229,7 @@ export function FullScreenPlayer() {
           type="button"
           onClick={() => nextTrack(true)}
           aria-label="Next"
-          className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#F7F4FF] hover:bg-white/10 transition"
+          className="w-9 h-9 min-[360px]:w-10 min-[360px]:h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[#F7F4FF] hover:bg-white/10 transition"
         >
           <SkipForward className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
         </button>
@@ -237,7 +237,7 @@ export function FullScreenPlayer() {
           type="button"
           onClick={cycleRepeat}
           aria-label="Repeat"
-          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition ${
+          className={`w-8 h-8 min-[360px]:w-9 min-[360px]:h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition ${
             repeatMode !== 'off'
               ? 'text-[#C084FC] bg-[#7C3AED]/15'
               : 'text-[#A196B5] hover:text-white hover:bg-white/[0.06]'
@@ -335,12 +335,12 @@ export function FullScreenPlayer() {
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#080510]/60 via-[#0A0614]/72 to-[#07040E]/92" />
 
             {/* Top Header Bar */}
-            <header className="relative z-20 px-3 sm:px-8 pt-3 pb-3 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.05] bg-[#080510]/65 backdrop-blur-xl">
+            <header className="relative z-20 px-3 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.05] bg-[#080510]/65 backdrop-blur-xl">
               <button
                 type="button"
                 onClick={closeFullScreen}
                 aria-label="Minimize player"
-                className="w-10 h-10 rounded-full flex items-center justify-center text-[#F7F4FF] bg-white/[0.06] hover:bg-white/[0.12] backdrop-blur-md transition shrink-0"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-[#F7F4FF] bg-white/[0.06] hover:bg-white/[0.12] backdrop-blur-md transition shrink-0"
               >
                 <ChevronDown className="w-5 h-5" />
               </button>
@@ -356,17 +356,17 @@ export function FullScreenPlayer() {
               </a>
             </header>
 
-            {/* MAIN SCROLLABLE CONTENT STAGE */}
+            {/* MAIN SCROLLABLE CONTENT STAGE (fits cleanly within 1000px height & scrolls on shorter viewports) */}
             <div
               id="tunify-fullscreen-scroll"
               className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain"
             >
-              <div className="w-full max-w-4xl mx-auto min-h-full px-4 sm:px-8 lg:px-10 pt-5 sm:pt-7 pb-12 sm:pb-16 flex flex-col justify-center gap-6 sm:gap-8">
+              <div className="w-full max-w-[820px] mx-auto min-h-full px-3 min-[360px]:px-5 sm:px-8 pt-4 sm:pt-5 pb-6 sm:pb-8 flex flex-col justify-center gap-4 sm:gap-5">
                 {/* Video Stage */}
-                <div className="w-full flex flex-col items-center gap-4">
+                <div className="w-full flex flex-col items-center gap-3">
                   <div className="relative w-full">
                     <div
-                      className={`pointer-events-none absolute -inset-4 sm:-inset-5 rounded-[32px] sm:rounded-[36px] blur-2xl sm:blur-3xl ${
+                      className={`pointer-events-none absolute -inset-3 sm:-inset-5 rounded-[28px] sm:rounded-[36px] blur-2xl sm:blur-3xl ${
                         isPlaying ? 'animate-rhythm-halo opacity-80' : 'opacity-35'
                       }`}
                       style={{
@@ -384,17 +384,17 @@ export function FullScreenPlayer() {
                   </div>
 
                   {/* Track Badges */}
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-                    <span className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.06] text-[#E9D5FF] backdrop-blur-md">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px]">
+                    <span className="px-2.5 sm:px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.06] text-[#E9D5FF] backdrop-blur-md">
                       {currentSong.contentTypeLabel}
                     </span>
                     {currentSong.genre && (
-                      <span className="px-3 py-1 rounded-full bg-white/[0.05] text-[#C4B5FD]/80">
+                      <span className="px-2.5 sm:px-3 py-1 rounded-full bg-white/[0.05] text-[#C4B5FD]/80">
                         {currentSong.genre}
                       </span>
                     )}
                     {smartShuffleActive && (
-                      <span className="px-3 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF] inline-flex items-center gap-1">
+                      <span className="px-2.5 sm:px-3 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF] inline-flex items-center gap-1">
                         <Sparkles className="w-3 h-3" />
                         <span>Smart Shuffle</span>
                       </span>

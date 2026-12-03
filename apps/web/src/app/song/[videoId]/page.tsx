@@ -91,7 +91,7 @@ export default function SongDetailPage() {
         <ApiSetupNotice apiConfigured={data?.apiConfigured} />
 
         {/* Song Hero */}
-        <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#090710] border border-white/[0.08] p-6 sm:p-8 flex flex-col md:flex-row gap-6 items-start md:items-center">
+        <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#090710] border border-white/[0.08] p-4 min-[360px]:p-5 sm:p-8 flex flex-col md:flex-row gap-5 sm:gap-6 items-start md:items-center">
           <div className="w-full md:w-72 aspect-video rounded-2xl overflow-hidden border border-white/10 shrink-0 bg-black">
             <img src={song.thumbnailUrl} alt={song.title} className="w-full h-full object-cover" />
           </div>
@@ -107,7 +107,7 @@ export default function SongDetailPage() {
               )}
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF] leading-tight">
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl font-black text-[#F7F4FF] leading-tight break-words">
               {song.title}
             </h1>
 

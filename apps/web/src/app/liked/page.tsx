@@ -34,13 +34,13 @@ export default function LikedSongsPage() {
     <AppShell>
       <RequireAuth>
         <div className="space-y-6">
-          <div className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/30 via-[#170F24] to-[#0E0917] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 tunify-glow-soft">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center tunify-btn-glow shrink-0">
-                <Heart className="w-8 h-8 sm:w-9 sm:h-9 text-white fill-current" />
+          <div className="rounded-3xl bg-gradient-to-br from-[#7C3AED]/30 via-[#170F24] to-[#0E0917] p-4 min-[360px]:p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 tunify-glow-soft">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-14 h-14 min-[360px]:w-16 min-[360px]:h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#7C3AED] to-[#A855F7] flex items-center justify-center tunify-btn-glow shrink-0">
+                <Heart className="w-7 h-7 sm:w-9 sm:h-9 text-white fill-current" />
               </div>
-              <div>
-                <h1 className="text-2xl sm:text-4xl font-bold text-[#F7F4FF] tracking-tight">
+              <div className="min-w-0">
+                <h1 className="text-xl min-[360px]:text-2xl sm:text-4xl font-bold text-[#F7F4FF] tracking-tight break-words">
                   Favorite Songs
                 </h1>
                 <p className="text-xs text-[#A196B5] mt-1">{data?.total ?? 0} saved tracks</p>

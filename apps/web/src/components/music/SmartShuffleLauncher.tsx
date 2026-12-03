@@ -59,7 +59,7 @@ export function SmartShuffleLauncher({ compact = false }: { compact?: boolean })
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#D8B4FE]/80">
             Smart Shuffle
           </p>
-          <h2 className={`${compact ? 'text-xl' : 'text-2xl md:text-3xl'} font-bold text-[#F7F4FF] tracking-tight`}>
+          <h2 className={`${compact ? 'text-lg min-[360px]:text-xl' : 'text-xl min-[360px]:text-2xl md:text-3xl'} font-bold text-[#F7F4FF] tracking-tight`}>
             Music flow shaped around your taste
           </h2>
           <p className="text-xs sm:text-sm text-[#A196B5] leading-relaxed">
@@ -67,12 +67,12 @@ export function SmartShuffleLauncher({ compact = false }: { compact?: boolean })
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => handleLaunch()}
             disabled={smartShuffleLoading}
-            className="px-6 py-3 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white text-sm font-semibold leading-none transition inline-flex items-center gap-2 tunify-btn-glow active:scale-[0.98] disabled:opacity-60"
+            className="px-4 min-[360px]:px-6 py-2.5 min-[360px]:py-3 rounded-full bg-[#7C3AED] hover:bg-[#A855F7] text-white text-xs min-[360px]:text-sm font-semibold leading-none transition inline-flex items-center gap-2 tunify-btn-glow active:scale-[0.98] disabled:opacity-60"
           >
             {smartShuffleLoading ? (
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -83,7 +83,7 @@ export function SmartShuffleLauncher({ compact = false }: { compact?: boolean })
           </button>
           <Link
             href="/smart-shuffle"
-            className="px-4 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-[#D8B4FE] text-xs font-medium leading-none inline-flex items-center gap-1.5 transition"
+            className="px-3.5 min-[360px]:px-4 py-2.5 min-[360px]:py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-[#D8B4FE] text-xs font-medium leading-none inline-flex items-center gap-1.5 transition"
           >
             <span>Studio</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />

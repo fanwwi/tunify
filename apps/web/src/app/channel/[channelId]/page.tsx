@@ -67,9 +67,9 @@ function ChannelContent() {
     <div className="space-y-6">
       <ApiSetupNotice apiConfigured={data?.apiConfigured} warning={data?.warning} />
 
-      <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#090710] border border-white/[0.08] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#A855F7]/50 bg-[#090710] shrink-0">
+      <div className="rounded-3xl bg-gradient-to-br from-[#231438] via-[#171020] to-[#090710] border border-white/[0.08] p-4 min-[360px]:p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-5">
+        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-[#A855F7]/50 bg-[#090710] shrink-0">
             {data?.channel?.thumbnailUrl || data?.videos?.[0]?.thumbnailUrl ? (
               <img
                 src={data?.channel?.thumbnailUrl || data?.videos?.[0]?.thumbnailUrl}
@@ -82,11 +82,11 @@ function ChannelContent() {
               </div>
             )}
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#A855F7]">
               YouTube Artist Channel
             </p>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#F7F4FF]">{artistName}</h1>
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl font-black text-[#F7F4FF] break-words">{artistName}</h1>
             {data?.channel?.country && (
               <p className="text-xs text-[#A196B5] mt-0.5">Region: {data.channel.country}</p>
             )}

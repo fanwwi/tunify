@@ -137,7 +137,7 @@ export default function AdminDashboardPage() {
 
             {/* 1. GLOBAL CACHE ANALYTICS */}
             {cacheStats && (
-              <div className="rounded-3xl bg-white/[0.025] p-6 space-y-5 tunify-glow-soft">
+              <div className="rounded-3xl bg-white/[0.025] p-4 sm:p-6 space-y-5 tunify-glow-soft">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-semibold text-[#F7F4FF]">
@@ -148,7 +148,7 @@ export default function AdminDashboardPage() {
                     </p>
                   </div>
                   <span
-                    className={`px-3 py-1 rounded-full text-xs font-medium leading-none ${
+                    className={`px-3 py-1 rounded-full text-xs font-medium leading-none max-w-full truncate ${
                       cacheStats.redisConnectionStatus === 'connected'
                         ? 'bg-emerald-500/15 text-emerald-300'
                         : 'bg-amber-500/15 text-amber-300'
