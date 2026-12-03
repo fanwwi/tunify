@@ -136,7 +136,9 @@ export function YouTubePlayerHost() {
     top: number;
     left: number;
     width: number;
+    clipTop: number;
   } | null>(null);
+  const [fsScrolling, setFsScrolling] = useState(false);
 
   const {
     currentSong,
@@ -1056,53 +1058,72 @@ export function YouTubePlayerHost() {
     }).catch(() => {});
   }, [user?.id, currentSong?.videoId, volume, repeatMode, shuffle, smartShuffleMode]);
 
-  // Track exact bounding rect of FullScreenPlayer's video slot so the live YouTube iframe
-  // docks smoothly into the glowing left/theater stage without ever remounting!
+  // Track exact bounding rect of FullScreenPlayer's video slot (including live scroll tracking)
+  // so the live YouTube iframe docks smoothly into the theater stage without ever remounting!
   useEffect(() => {
     if (!fullScreenOpen || typeof window === 'undefined') {
       setFsSlotRect(null);
+      setFsScrolling(false);
       return;
     }
 
     const findVisibleSlot = (): HTMLElement | null => {
-      const desktopSlot = document.getElementById('tunify-fullscreen-video-slot');
-      if (desktopSlot) {
-        const r = desktopSlot.getBoundingClientRect();
-        if (r.width > 40 && r.height > 40) return desktopSlot;
-      }
-      const mobileSlot = document.getElementById('tunify-fullscreen-video-slot-mobile');
-      if (mobileSlot) {
-        const r = mobileSlot.getBoundingClientRect();
-        if (r.width > 40 && r.height > 40) return mobileSlot;
+      const slot = document.getElementById('tunify-fullscreen-video-slot');
+      if (slot) {
+        const r = slot.getBoundingClientRect();
+        if (r.width > 40 && r.height > 40) return slot;
       }
       return null;
     };
 
     let ro: ResizeObserver | null = null;
     let observedEl: HTMLElement | null = null;
+    let scrollEl: HTMLElement | null = null;
+    let scrollStopTimer: number | null = null;
 
-    const measure = () => {
+    function onScroll() {
+      setFsScrolling(true);
+      measure();
+      if (scrollStopTimer !== null) window.clearTimeout(scrollStopTimer);
+      scrollStopTimer = window.setTimeout(() => setFsScrolling(false), 120);
+    }
+
+    function measure() {
       const el = findVisibleSlot();
       if (ro && el !== observedEl) {
         if (observedEl) ro.unobserve(observedEl);
         if (el) ro.observe(el);
         observedEl = el;
       }
+      const nextScrollEl = document.getElementById('tunify-fullscreen-scroll');
+      if (nextScrollEl !== scrollEl) {
+        if (scrollEl) scrollEl.removeEventListener('scroll', onScroll);
+        scrollEl = nextScrollEl;
+        if (scrollEl) scrollEl.addEventListener('scroll', onScroll, { passive: true });
+      }
       if (!el) {
         setFsSlotRect(null);
         return;
       }
       const r = el.getBoundingClientRect();
+      const scrollTopBound = scrollEl ? scrollEl.getBoundingClientRect().top : 0;
+      const clipTop = Math.max(0, Math.round(scrollTopBound - r.top));
       setFsSlotRect((prev) => {
         const top = Math.round(r.top);
         const left = Math.round(r.left);
         const width = Math.round(r.width);
-        if (prev && prev.top === top && prev.left === left && prev.width === width) {
+        if (
+          prev &&
+          prev.top === top &&
+          prev.left === left &&
+          prev.width === width &&
+          prev.clipTop === clipTop
+        ) {
           return prev;
         }
-        return { top, left, width };
+        return { top, left, width, clipTop };
       });
-    };
+    }
 
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(measure);
@@ -1120,7 +1141,9 @@ export function YouTubePlayerHost() {
       cancelAnimationFrame(raf);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      if (scrollStopTimer !== null) window.clearTimeout(scrollStopTimer);
       ro?.disconnect();
+      if (scrollEl) scrollEl.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', measure);
       window.removeEventListener('tunify-fs-layout-change', measure);
     };
@@ -1149,13 +1172,18 @@ export function YouTubePlayerHost() {
         top: `${fsSlotRect.top}px`,
         left: `${fsSlotRect.left}px`,
         width: `${fsSlotRect.width}px`,
+        clipPath: fsSlotRect.clipTop > 0 ? `inset(${fsSlotRect.clipTop}px 0px 0px 0px)` : undefined,
       }
     : undefined;
 
   return (
     <div
       style={slotInlineStyle}
-      className={`${containerPositionClass} transition-[top,left,width,border-radius,box-shadow] duration-300 ease-out`}
+      className={`${containerPositionClass} ${
+        fsScrolling
+          ? 'transition-none'
+          : 'transition-[top,left,width,border-radius,box-shadow] duration-300 ease-out'
+      }`}
     >
       {/* Compact Outer Header — Never overlays the YouTube video viewport */}
       <div

@@ -110,8 +110,8 @@ export function FullScreenPlayer() {
     }
   };
 
-  const renderControls = (compactLayout = false) => (
-    <div className={`space-y-3 sm:space-y-4 w-full shrink-0 ${compactLayout ? '' : 'max-w-xl mx-auto'}`}>
+  const renderControls = () => (
+    <div className="w-full shrink-0 rounded-3xl bg-white/[0.03] border border-white/[0.07] backdrop-blur-xl p-5 sm:p-7 space-y-5 sm:space-y-6 shadow-[0_16px_60px_-24px_rgba(124,58,237,0.45)]">
       {/* Title, Artist & Quick Actions */}
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0 flex-1">
@@ -335,7 +335,7 @@ export function FullScreenPlayer() {
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#080510]/60 via-[#0A0614]/72 to-[#07040E]/92" />
 
             {/* Top Header Bar */}
-            <header className="relative z-10 px-3 sm:px-8 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
+            <header className="relative z-20 px-3 sm:px-8 pt-3 pb-3 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.05] bg-[#080510]/65 backdrop-blur-xl">
               <button
                 type="button"
                 onClick={closeFullScreen}
@@ -356,14 +356,17 @@ export function FullScreenPlayer() {
               </a>
             </header>
 
-            {/* MAIN CONTENT STAGE */}
-            <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pb-5 sm:pb-7 pt-2 flex flex-col">
-              {/* DESKTOP THEATER VIDEO MODE (lg+) */}
-              <div className="hidden lg:flex flex-col justify-between items-center flex-1 min-h-0 gap-4">
-                <div className="flex-1 flex flex-col items-center justify-center gap-4 w-full max-w-3xl">
+            {/* MAIN SCROLLABLE CONTENT STAGE */}
+            <div
+              id="tunify-fullscreen-scroll"
+              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+            >
+              <div className="w-full max-w-4xl mx-auto min-h-full px-4 sm:px-8 lg:px-10 pt-5 sm:pt-7 pb-12 sm:pb-16 flex flex-col justify-center gap-6 sm:gap-8">
+                {/* Video Stage */}
+                <div className="w-full flex flex-col items-center gap-4">
                   <div className="relative w-full">
                     <div
-                      className={`pointer-events-none absolute -inset-5 rounded-[36px] blur-3xl ${
+                      className={`pointer-events-none absolute -inset-4 sm:-inset-5 rounded-[32px] sm:rounded-[36px] blur-2xl sm:blur-3xl ${
                         isPlaying ? 'animate-rhythm-halo opacity-80' : 'opacity-35'
                       }`}
                       style={{
@@ -398,49 +401,9 @@ export function FullScreenPlayer() {
                     )}
                   </div>
                 </div>
-                {renderControls(false)}
-              </div>
 
-              {/* MOBILE & TABLET LAYOUT (< lg) */}
-              <div className="flex lg:hidden flex-col justify-between flex-1 min-h-0 gap-3">
-                <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-0">
-                  <div className="relative w-full max-w-xl">
-                    <div
-                      className={`pointer-events-none absolute -inset-3 rounded-3xl blur-2xl ${
-                        isPlaying ? 'animate-rhythm-halo opacity-75' : 'opacity-30'
-                      }`}
-                      style={{
-                        background:
-                          'radial-gradient(circle, rgba(168,85,247,0.55) 0%, rgba(236,72,153,0.25) 55%, transparent 78%)',
-                      }}
-                    />
-                    <div
-                      id="tunify-fullscreen-video-slot-mobile"
-                      className="relative w-full rounded-2xl overflow-hidden bg-black/30 ring-1 ring-white/10"
-                    >
-                      <div className="h-[26px]" />
-                      <div className="w-full aspect-video" />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[#C4B5FD]/85">
-                    <span className="px-2.5 py-1 rounded-full bg-white/[0.06] text-[#E9D5FF]">
-                      {currentSong.contentTypeLabel}
-                    </span>
-                    {currentSong.genre && (
-                      <span className="px-2.5 py-1 rounded-full bg-white/[0.05]">
-                        {currentSong.genre}
-                      </span>
-                    )}
-                    {smartShuffleActive && (
-                      <span className="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 text-[#E9D5FF]">
-                        Smart Shuffle
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {renderControls(false)}
+                {/* Matching-Width Controls Block */}
+                {renderControls()}
               </div>
             </div>
           </motion.div>
