@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Languages,
@@ -17,7 +16,6 @@ import {
   Radio,
 } from 'lucide-react';
 import { usePlayerStore } from '@/store/player-store';
-import { useAuthStore } from '@/store/auth-store';
 import { ApiError, apiFetch } from '@/lib/api';
 import { useToast } from '@/components/providers/ToastProvider';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
@@ -150,13 +148,14 @@ export function LyricsPanel({
   const isCompact = mode === 'compact';
 
   const { currentSong, isPlaying, currentTime, duration, requestSeek } = usePlayerStore();
-  const { user } = useAuthStore();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [selectedLangId, setSelectedLangId] = useState<string>('');
   const [manualScroll, setManualScroll] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [isEditingMode, setIsEditingMode] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [submitLang, setSubmitLang] = useState('en');
   const [isTranslation, setIsTranslation] = useState(false);
   const [lyricsText, setLyricsText] = useState('');
@@ -332,10 +331,19 @@ export function LyricsPanel({
       const validCode = LANG_OPTIONS.some((l) => l.code === prefill.language)
         ? prefill.language
         : 'en';
+      const isPersistedEntry =
+        Boolean(prefill.id) &&
+        !prefill.id.startsWith('lrclib-') &&
+        !prefill.id.startsWith('mxm-') &&
+        !prefill.id.startsWith('local-');
+      setIsEditingMode(true);
+      setEditingEntryId(isPersistedEntry ? prefill.id : null);
       setSubmitLang(validCode);
       setIsTranslation(Boolean(prefill.isTranslation));
       setLyricsText(prefill.content || '');
     } else {
+      setIsEditingMode(false);
+      setEditingEntryId(null);
       setIsTranslation(false);
       setLyricsText('');
     }
@@ -384,6 +392,7 @@ export function LyricsPanel({
       }>(`/lyrics/video/${videoId}`, {
         method: 'POST',
         body: JSON.stringify({
+          entryId: editingEntryId || undefined,
           language: submitLang,
           content: trimmed,
           isTranslation,
@@ -437,8 +446,10 @@ export function LyricsPanel({
         });
       }
 
-      toast('Lyrics published live!', 'success');
+      toast(isEditingMode ? 'Lyrics updated live!' : 'Lyrics published live!', 'success');
       setShowSubmitModal(false);
+      setIsEditingMode(false);
+      setEditingEntryId(null);
       setLyricsText('');
       setSelectedLangId(fallbackEntry.id);
       setManualScroll(false);
@@ -447,12 +458,8 @@ export function LyricsPanel({
       }
     } catch (err) {
       let msg = 'Could not save lyrics. Please try again.';
-      if (err instanceof ApiError) {
-        if (err.status === 401) {
-          msg = 'Please sign in again to save lyrics (session expired).';
-        } else if (err.message) {
-          msg = err.message;
-        }
+      if (err instanceof ApiError && err.message) {
+        msg = err.message;
       } else if (err instanceof Error && err.message) {
         msg = err.message;
       }
@@ -481,7 +488,7 @@ export function LyricsPanel({
                 <span>Publishes instantly</span>
               </div>
               <h3 className="text-base font-bold text-[#F7F4FF]">
-                {activeEntry ? 'Add or Update Lyrics' : 'Add Live Lyrics'}
+                {isEditingMode ? 'Update Lyrics' : 'Add Live Lyrics'}
               </h3>
               <p className="text-[11px] text-[#A196B5] mt-0.5">
                 Paste plain text or LRC timestamps (<code className="text-[#D8B4FE]">[00:12.40]</code>). Syncs automatically with the song.
@@ -576,7 +583,13 @@ export function LyricsPanel({
                 className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] hover:brightness-110 text-xs font-semibold text-white transition tunify-btn-glow disabled:opacity-60 inline-flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{submitting ? 'Publishing...' : 'Publish Lyrics'}</span>
+                <span>
+                  {submitting
+                    ? 'Saving...'
+                    : isEditingMode
+                      ? 'Save Lyrics'
+                      : 'Publish Lyrics'}
+                </span>
               </button>
             </div>
           </form>
@@ -624,24 +637,14 @@ export function LyricsPanel({
               Add lyrics with or without LRC timestamps — they publish immediately and flow live in rhythm with the music.
             </p>
 
-            {user ? (
-              <button
-                type="button"
-                onClick={() => openAddModal(null)}
-                className="mt-5 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] hover:brightness-110 text-xs font-semibold text-white inline-flex items-center gap-2 transition tunify-btn-glow"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Add Lyrics Instantly</span>
-              </button>
-            ) : (
-              <Link
-                href="/login"
-                className="mt-5 px-5 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-[#E9D5FF] inline-flex items-center gap-2 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Sign in to add lyrics</span>
-              </Link>
-            )}
+            <button
+              type="button"
+              onClick={() => openAddModal(null)}
+              className="mt-5 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] hover:brightness-110 text-xs font-semibold text-white inline-flex items-center gap-2 transition tunify-btn-glow"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Add Lyrics Instantly</span>
+            </button>
           </div>
         </div>
         {renderSubmitModal()}
@@ -704,27 +707,23 @@ export function LyricsPanel({
                 <span>Sync</span>
               </button>
             )}
-            {user && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => openAddModal(activeEntry)}
-                  title="Edit lyrics"
-                  className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-[#D8B4FE] inline-flex items-center gap-1 transition"
-                >
-                  <Pencil className="w-3 h-3" />
-                  <span className="hidden sm:inline">Edit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAddModal(null)}
-                  title="Add another language"
-                  className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#A196B5] hover:text-[#F7F4FF] transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => openAddModal(activeEntry)}
+              title="Edit or update lyrics"
+              className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-[#D8B4FE] inline-flex items-center gap-1 transition"
+            >
+              <Pencil className="w-3 h-3" />
+              <span>Edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openAddModal(null)}
+              title="Add another language"
+              className="p-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#A196B5] hover:text-[#F7F4FF] transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
             {onExpandFullScreen && (
               <button
                 type="button"

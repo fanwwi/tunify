@@ -71,7 +71,6 @@ export default function AdminDashboardPage() {
           favoriteArtists: number;
           listeningEvents: number;
           publishedLyrics: number;
-          pendingLyrics: number;
           openReports: number;
         };
         googleApiTelemetry: GoogleTelemetryData;

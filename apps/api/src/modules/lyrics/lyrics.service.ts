@@ -1,12 +1,11 @@
 import {
   Injectable,
-  NotFoundException,
   BadRequestException,
   Logger,
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ContentStatus, LyricsFormat, Prisma, Role } from '@prisma/client';
+import { ContentStatus, LyricsFormat, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -40,7 +39,9 @@ export class LyricsService implements OnModuleInit {
   async onModuleInit() {
     try {
       const promoted = await this.prisma.videoLyrics.updateMany({
-        where: { status: ContentStatus.PENDING_APPROVAL },
+        where: {
+          status: { in: [ContentStatus.PENDING_APPROVAL, ContentStatus.DRAFT] },
+        },
         data: { status: ContentStatus.PUBLISHED, reviewedAt: new Date() },
       });
       if (promoted.count > 0) {
@@ -239,19 +240,20 @@ export class LyricsService implements OnModuleInit {
       lyrics,
       unavailableReason:
         lyrics.length === 0
-          ? 'Lyrics Unavailable — TUNIFY only displays licensed or rights-holder-authorized lyrics.'
+          ? 'No lyrics added for this track yet — anyone can add or update them.'
           : null,
     };
   }
 
   /**
-   * Submit LRC or plain lyrics — published immediately for instant playback sync
-   * without requiring admin moderation approval.
+   * Add or update LRC or plain lyrics — open to all users and published immediately
+   * without requiring admin access or moderation approval.
    */
   async submitLyrics(
-    user: AuthUser,
+    user: AuthUser | null,
     videoId: string,
     dto: {
+      entryId?: string;
       language: string;
       label?: string;
       format?: LyricsFormat;
@@ -268,6 +270,7 @@ export class LyricsService implements OnModuleInit {
     }
 
     const lang = dto.language.trim().toLowerCase().slice(0, 8) || 'en';
+    const isTranslation = Boolean(dto.isTranslation);
     const label = dto.label?.trim() || LANGUAGE_LABELS[lang] || lang.toUpperCase();
     const parsed = parseLrc(content);
     const detectedFormat: LyricsFormat =
@@ -278,65 +281,118 @@ export class LyricsService implements OnModuleInit {
           ? LyricsFormat.LRC
           : LyricsFormat.PLAIN);
 
-    const isAdmin = user.role === Role.ADMIN;
+    const actorId = user?.id ?? null;
     const status = ContentStatus.PUBLISHED;
-    const attribution =
-      dto.licenseNote?.trim() ||
-      (isAdmin ? 'Published via TUNIFY Editorial' : 'Synced lyrics on TUNIFY');
+    const attribution = dto.licenseNote?.trim() || 'Community lyrics on TUNIFY';
+    const linesValue = parsed.lines.length
+      ? (parsed.lines as unknown as Prisma.InputJsonValue)
+      : Prisma.DbNull;
 
-    const record = await this.prisma.videoLyrics.upsert({
-      where: {
-        videoId_language_isTranslation: {
-          videoId,
-          language: lang,
-          isTranslation: Boolean(dto.isTranslation),
+    let record;
+
+    // If editing an existing DB entry (e.g. fixing its text or changing its language),
+    // update that entry in place when no conflicting entry exists for the target key.
+    const cleanEntryId = dto.entryId?.trim();
+    const isRealDbId =
+      Boolean(cleanEntryId) &&
+      !cleanEntryId!.startsWith('lrclib-') &&
+      !cleanEntryId!.startsWith('mxm-') &&
+      !cleanEntryId!.startsWith('local-');
+
+    if (isRealDbId) {
+      const existingById = await this.prisma.videoLyrics.findFirst({
+        where: { id: cleanEntryId, videoId },
+      });
+
+      if (existingById) {
+        const conflicting = await this.prisma.videoLyrics.findUnique({
+          where: {
+            videoId_language_isTranslation: {
+              videoId,
+              language: lang,
+              isTranslation,
+            },
+          },
+        });
+
+        if (!conflicting || conflicting.id === existingById.id) {
+          record = await this.prisma.videoLyrics.update({
+            where: { id: existingById.id },
+            data: {
+              language: lang,
+              isTranslation,
+              label,
+              format: detectedFormat,
+              content,
+              titleHint: dto.titleHint ?? undefined,
+              artistHint: dto.artistHint ?? undefined,
+              licenseNote: dto.licenseNote ?? undefined,
+              attribution,
+              sourceProvider: 'community_published',
+              linesJson: linesValue,
+              status,
+              submittedById: actorId,
+              reviewedById: actorId,
+              reviewedAt: new Date(),
+            },
+          });
+        }
+      }
+    }
+
+    if (!record) {
+      record = await this.prisma.videoLyrics.upsert({
+        where: {
+          videoId_language_isTranslation: {
+            videoId,
+            language: lang,
+            isTranslation,
+          },
         },
-      },
-      update: {
-        label,
-        format: detectedFormat,
-        content,
-        titleHint: dto.titleHint ?? undefined,
-        artistHint: dto.artistHint ?? undefined,
-        licenseNote: dto.licenseNote ?? undefined,
-        attribution,
-        sourceProvider: isAdmin ? 'tunify_authorized' : 'community_published',
-        linesJson: parsed.lines.length
-          ? (parsed.lines as unknown as Prisma.InputJsonValue)
-          : Prisma.DbNull,
-        status,
-        submittedById: user.id,
-        reviewedById: user.id,
-        reviewedAt: new Date(),
-      },
-      create: {
-        videoId,
-        titleHint: dto.titleHint ?? null,
-        artistHint: dto.artistHint ?? null,
-        language: lang,
-        label,
-        format: detectedFormat,
-        content,
-        linesJson: parsed.lines.length
-          ? (parsed.lines as unknown as Prisma.InputJsonValue)
-          : undefined,
-        isTranslation: Boolean(dto.isTranslation),
-        sourceProvider: isAdmin ? 'tunify_authorized' : 'community_published',
-        attribution,
-        licenseNote: dto.licenseNote ?? null,
-        status,
-        submittedById: user.id,
-        reviewedById: user.id,
-        reviewedAt: new Date(),
-      },
-    });
+        update: {
+          label,
+          format: detectedFormat,
+          content,
+          titleHint: dto.titleHint ?? undefined,
+          artistHint: dto.artistHint ?? undefined,
+          licenseNote: dto.licenseNote ?? undefined,
+          attribution,
+          sourceProvider: 'community_published',
+          linesJson: linesValue,
+          status,
+          submittedById: actorId,
+          reviewedById: actorId,
+          reviewedAt: new Date(),
+        },
+        create: {
+          videoId,
+          titleHint: dto.titleHint ?? null,
+          artistHint: dto.artistHint ?? null,
+          language: lang,
+          label,
+          format: detectedFormat,
+          content,
+          linesJson: parsed.lines.length
+            ? (parsed.lines as unknown as Prisma.InputJsonValue)
+            : undefined,
+          isTranslation,
+          sourceProvider: 'community_published',
+          attribution,
+          licenseNote: dto.licenseNote ?? null,
+          status,
+          submittedById: actorId,
+          reviewedById: actorId,
+          reviewedAt: new Date(),
+        },
+      });
+    }
 
     await this.audit.log({
-      actorId: user.id,
-      action: 'VIDEO_LYRICS_SUBMITTED',
+      actorId: actorId ?? undefined,
+      action: 'VIDEO_LYRICS_UPDATED',
       entityType: 'VideoLyrics',
       entityId: record.id,
-      metadata: { videoId, language: lang, format: detectedFormat, status },
+      metadata: { videoId, language: lang, isTranslation, format: detectedFormat, status },
     });
 
     const payload = await this.getVideoLyrics(videoId, dto.titleHint, dto.artistHint);
@@ -344,48 +400,5 @@ export class LyricsService implements OnModuleInit {
       ...record,
       payload,
     };
-  }
-
-  async listLyricsModerationQueue() {
-    return this.prisma.videoLyrics.findMany({
-      where: { status: ContentStatus.PENDING_APPROVAL },
-      orderBy: [{ updatedAt: 'desc' }],
-      take: 60,
-      include: {
-        submittedBy: { select: { id: true, email: true } },
-      },
-    });
-  }
-
-  async reviewLyrics(
-    adminId: string,
-    lyricsId: string,
-    dto: { decision: 'APPROVE' | 'REJECT'; reviewNotes?: string },
-  ) {
-    const existing = await this.prisma.videoLyrics.findUnique({ where: { id: lyricsId } });
-    if (!existing) throw new NotFoundException('Lyrics submission not found');
-
-    const status =
-      dto.decision === 'APPROVE' ? ContentStatus.PUBLISHED : ContentStatus.REJECTED;
-
-    const updated = await this.prisma.videoLyrics.update({
-      where: { id: lyricsId },
-      data: {
-        status,
-        reviewedById: adminId,
-        reviewedAt: new Date(),
-        reviewNotes: dto.reviewNotes ?? null,
-      },
-    });
-
-    await this.audit.log({
-      actorId: adminId,
-      action: `ADMIN_LYRICS_${dto.decision}D`,
-      entityType: 'VideoLyrics',
-      entityId: lyricsId,
-      metadata: { videoId: existing.videoId, reviewNotes: dto.reviewNotes },
-    });
-
-    return updated;
   }
 }
