@@ -47,7 +47,9 @@ function AuthHydrator() {
         });
       })
       .catch(() => {
-        if (!cancelled) clearAuth();
+        if (!cancelled && useAuthStore.getState().authStatus === 'loading') {
+          clearAuth();
+        }
       });
 
     return () => {

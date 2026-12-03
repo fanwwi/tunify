@@ -100,6 +100,12 @@ export class AuthService {
     };
   }
 
+  private getConfiguredAdminEmail(): string {
+    return (this.config.get<string>('ADMIN_EMAIL') || 'admin@sonora.app')
+      .trim()
+      .toLowerCase();
+  }
+
   async register(dto: RegisterDto, meta?: { ipAddress?: string; userAgent?: string }) {
     if (dto.confirmPassword !== undefined && dto.confirmPassword !== dto.password) {
       throw new BadRequestException('Passwords do not match');
@@ -107,6 +113,10 @@ export class AuthService {
 
     const email = dto.email.trim().toLowerCase();
     const username = dto.username.trim().toLowerCase();
+
+    if (email === this.getConfiguredAdminEmail()) {
+      throw new ConflictException('An account with this email already exists');
+    }
 
     const existingEmail = await this.prisma.user.findUnique({ where: { email } });
     if (existingEmail) {
@@ -181,8 +191,8 @@ export class AuthService {
 
     const isEmail = rawIdentifier.includes('@');
     const user = isEmail
-      ? await this.prisma.user.findUnique({
-          where: { email: rawIdentifier },
+      ? await this.prisma.user.findFirst({
+          where: { email: { equals: rawIdentifier, mode: 'insensitive' } },
           include: {
             profile: true,
           },
@@ -206,9 +216,17 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email/username or password');
     }
 
+    const isConfiguredAdmin = user.email.toLowerCase() === this.getConfiguredAdminEmail();
+    if (isConfiguredAdmin && user.role !== Role.ADMIN) {
+      user.role = Role.ADMIN;
+    }
+
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date() },
+      data: {
+        lastLoginAt: new Date(),
+        ...(isConfiguredAdmin ? { role: Role.ADMIN, emailVerified: true } : {}),
+      },
     });
 
     const tokens = await this.issueTokens(user, {

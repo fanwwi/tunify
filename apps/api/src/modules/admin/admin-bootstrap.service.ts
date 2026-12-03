@@ -4,8 +4,9 @@ import { Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
 
-const DEFAULT_ADMIN_EMAIL = 'admin@sonora.app';
-const DEFAULT_ADMIN_PASSWORD = 'admin11@sonora.app';
+export const DEFAULT_ADMIN_EMAIL = 'admin@sonora.app';
+export const DEFAULT_ADMIN_PASSWORD = 'admin11@sonora.app';
+const DEFAULT_ADMIN_USERNAME = 'tunify_admin';
 
 @Injectable()
 export class AdminBootstrapService implements OnModuleInit {
@@ -47,77 +48,53 @@ export class AdminBootstrapService implements OnModuleInit {
       this.config.get<string>('ADMIN_PASSWORD') || DEFAULT_ADMIN_PASSWORD;
 
     try {
-      const existing = await this.prisma.user.findUnique({
-        where: { email: adminEmail },
+      const matches = await this.prisma.user.findMany({
+        where: {
+          email: {
+            equals: adminEmail,
+            mode: 'insensitive',
+          },
+        },
         include: {
           profile: true,
           preferences: true,
         },
       });
 
-      if (existing) {
+      if (matches.length === 1) {
+        const existing = matches[0];
         const passwordMatches = existing.passwordHash
           ? await bcrypt.compare(adminPassword, existing.passwordHash)
           : false;
 
-        const needsUpdate =
-          existing.role !== Role.ADMIN ||
-          !existing.isActive ||
-          !existing.emailVerified ||
-          !passwordMatches;
+        const isAlreadyCleanAdmin =
+          existing.email === adminEmail &&
+          existing.role === Role.ADMIN &&
+          existing.isActive &&
+          existing.emailVerified &&
+          passwordMatches &&
+          existing.profile?.username === DEFAULT_ADMIN_USERNAME &&
+          Boolean(existing.preferences);
 
-        if (needsUpdate) {
-          const updateData: {
-            role: Role;
-            isActive: boolean;
-            emailVerified: boolean;
-            passwordHash?: string;
-          } = {
-            role: Role.ADMIN,
-            isActive: true,
-            emailVerified: true,
-          };
-
-          if (!passwordMatches) {
-            updateData.passwordHash = await bcrypt.hash(adminPassword, 12);
-          }
-
-          await this.prisma.user.update({
-            where: { id: existing.id },
-            data: updateData,
-          });
+        if (isAlreadyCleanAdmin) {
+          this.logger.log(`Verified clean admin account ${adminEmail} (role=ADMIN)`);
+          return;
         }
-
-        if (!existing.profile) {
-          const username = await this.resolveAvailableUsername('tunify_admin');
-          await this.prisma.userProfile.create({
-            data: {
-              userId: existing.id,
-              username,
-              displayName: 'TUNIFY Admin',
-              country: 'KG',
-            },
-          });
-        }
-
-        if (!existing.preferences) {
-          await this.prisma.userPreference.create({
-            data: {
-              userId: existing.id,
-              countryCode: 'KG',
-              preferredLanguages: ['ky', 'ru', 'en'],
-              preferredRegions: ['global', 'kyrgyz', 'kazakh', 'central_asia'],
-            },
-          });
-        }
-
-        this.logger.log(
-          `Verified admin account ${adminEmail} (role=ADMIN${needsUpdate ? ', synced' : ''})`,
-        );
-        return;
       }
 
-      const username = await this.resolveAvailableUsername('tunify_admin');
+      // Delete any stale / regular-user / misconfigured records for adminEmail (cascades old profile & sessions)
+      if (matches.length > 0) {
+        await this.prisma.user.deleteMany({
+          where: {
+            id: { in: matches.map((u) => u.id) },
+          },
+        });
+        this.logger.warn(
+          `Removed ${matches.length} stale account(s) for ${adminEmail} before recreating clean ADMIN`,
+        );
+      }
+
+      const username = await this.resolveAvailableUsername(DEFAULT_ADMIN_USERNAME);
       const passwordHash = await bcrypt.hash(adminPassword, 12);
 
       await this.prisma.user.create({
@@ -144,7 +121,7 @@ export class AdminBootstrapService implements OnModuleInit {
         },
       });
 
-      this.logger.log(`Created admin account ${adminEmail} (role=ADMIN)`);
+      this.logger.log(`Created clean admin account ${adminEmail} (role=ADMIN, username=${username})`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`Failed to ensure admin account ${adminEmail}: ${message}`);
