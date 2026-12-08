@@ -202,8 +202,8 @@ export class DiscoveryService {
    * - Never loads all 48 categories on page open.
    */
   async getHomeFeed() {
-    const cacheKey = `${CACHE_PREFIX.DISCOVERY}home:v5_2`;
-    const staleKey = `${CACHE_PREFIX.STALE}discovery:home:v5_2`;
+    const cacheKey = `${CACHE_PREFIX.DISCOVERY}home:v5_3`;
+    const staleKey = `${CACHE_PREFIX.STALE}discovery:home:v5_3`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
       namespace: 'discovery',
       apiCallsSavedOnHit: 7,
@@ -266,7 +266,11 @@ export class DiscoveryService {
         ])
       : [null, null, null, null, null, null, null];
 
-    const rankHighQuality = (items: YouTubeMusicItem[], maxCount = 12): YouTubeMusicItem[] => {
+    const rankHighQuality = (
+      items: YouTubeMusicItem[],
+      maxCount = 12,
+      modernKyrgyzBoost = false,
+    ): YouTubeMusicItem[] => {
       const seen = new Set<string>();
       const unique = items.filter((item) => {
         if (!item?.videoId || seen.has(item.videoId)) return false;
@@ -277,8 +281,34 @@ export class DiscoveryService {
         (item) => computeMusicQualityScore(item) >= 8 || item.verifiedOfficial,
       );
       const source = qualityFiltered.length >= 6 ? qualityFiltered : unique;
+      const modernKyrgyzArtists = [
+        'bakr',
+        'бакр',
+        'begish',
+        'бегиш',
+        'ulukmanapo',
+        'улукманапо',
+        'jax',
+        'freeman',
+        'tamga',
+        'тамга',
+        'bayastan',
+        'баястан',
+      ];
       return source
-        .map((item) => ({ item, q: computeMusicQualityScore(item) }))
+        .map((item) => {
+          let q = computeMusicQualityScore(item);
+          if (modernKyrgyzBoost) {
+            const hay = `${item.artist} ${item.title} ${item.rawTitle}`.toLowerCase();
+            if (modernKyrgyzArtists.some((a) => hay.includes(a))) {
+              q += 14;
+            }
+            const year = item.publishedAt ? new Date(item.publishedAt).getFullYear() : 2024;
+            if (year >= 2021) q += 6;
+            else if (year > 0 && year < 2019) q -= 12;
+          }
+          return { item, q };
+        })
         .sort((a, b) => b.q - a.q)
         .slice(0, maxCount)
         .map((x) => x.item);
@@ -304,7 +334,7 @@ export class DiscoveryService {
       12,
     );
 
-    const kyrgyzItems = rankHighQuality(kyrgyzMusic?.items || [], 12);
+    const kyrgyzItems = rankHighQuality(kyrgyzMusic?.items || [], 12, true);
     const kazakhItems = rankHighQuality(kazakhPopular?.items || [], 12);
 
     // Compose Central Asian Discoveries cleanly from cached regional charts (0 extra search.list calls!)

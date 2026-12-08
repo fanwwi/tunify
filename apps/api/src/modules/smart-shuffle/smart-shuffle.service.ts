@@ -115,6 +115,8 @@ export class SmartShuffleService {
     limit?: number;
     excludeVideoIds?: string[];
     isNextExtension?: boolean;
+    excludeSaved?: boolean;
+    allowArtistEnrichment?: boolean;
   }) {
     const mode = SMART_SHUFFLE_MODES.some((m) => m.id === params.mode)
       ? params.mode
@@ -122,10 +124,11 @@ export class SmartShuffleService {
     const limit = Math.min(30, Math.max(8, params.limit || 20));
     const excludeSet = new Set(params.excludeVideoIds || []);
     const normalizedGenre = (params.genre || 'any').trim().toLowerCase();
+    const excludeSaved = params.excludeSaved ?? mode === 'discover';
 
     // Personal Smart Shuffle Queue Cache (keyed by userId, mode, genre, algoVersion; TTL 20 min)
     // Used when generating a fresh queue (non-extension)
-    const queueCacheKey = `${CACHE_PREFIX.RECOMMENDATIONS}smart:${params.userId || 'anon'}:${mode}:${normalizedGenre}:${limit}:${SMART_SHUFFLE_ALGO_VERSION}`;
+    const queueCacheKey = `${CACHE_PREFIX.RECOMMENDATIONS}smart:${params.userId || 'anon'}:${mode}:${normalizedGenre}:${limit}:${excludeSaved ? 'unsaved' : 'mixed'}:${SMART_SHUFFLE_ALGO_VERSION}`;
     if (!params.isNextExtension && excludeSet.size === 0) {
       const cachedQueue = await this.cache.get<Record<string, unknown>>(queueCacheKey, {
         namespace: 'smartShuffle',
@@ -146,22 +149,57 @@ export class SmartShuffleService {
     let skipPenaltyVideos: Record<string, number> = {};
     const favoriteVideoIds = new Set<string>();
     const playlistVideoIds = new Set<string>();
+    const savedVideoIds = new Set<string>();
+    const playlistArtistCounts = new Map<string, { name: string; count: number; fromPlaylist: boolean }>();
     const recentCooldown25 = new Set<string>();
     const recentCooldown50 = new Set<string>();
     const dismissedVideoIds = new Set<string>();
     const userSavedItems: YouTubeMusicItem[] = [];
 
+    const recordLibraryArtist = (rawArtist: string | null | undefined, fromPlaylist: boolean) => {
+      if (!rawArtist) return;
+      const parts = rawArtist
+        .split(/\s*(?:,|&|feat\.?|ft\.?|x)\s*/i)
+        .map((p) => p.trim())
+        .filter(
+          (p) =>
+            p.length >= 2 &&
+            !['unknown artist', 'youtube', 'youtube artist', 'various artists'].includes(
+              p.toLowerCase(),
+            ),
+        );
+      for (const name of parts) {
+        const key = name.toLowerCase();
+        const prev = playlistArtistCounts.get(key);
+        if (prev) {
+          prev.count += fromPlaylist ? 2 : 1;
+          if (fromPlaylist) prev.fromPlaylist = true;
+        } else {
+          playlistArtistCounts.set(key, {
+            name,
+            count: fromPlaylist ? 2 : 1,
+            fromPlaylist,
+          });
+        }
+      }
+    };
+
     if (params.userId) {
-      const [profile, favorites, playlists, recent, feedback] = await Promise.all([
+      const [profile, favorites, favoriteArtists, playlists, recent, feedback] = await Promise.all([
         this.taste.recomputeTasteProfile(params.userId),
         this.prisma.favoriteSong.findMany({
           where: { userId: params.userId },
           orderBy: { createdAt: 'desc' },
           take: 50,
         }),
+        this.prisma.favoriteArtist.findMany({
+          where: { userId: params.userId },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+        }),
         this.prisma.playlist.findMany({
           where: { ownerId: params.userId },
-          include: { items: { take: 40 } },
+          include: { items: { take: 50 } },
         }),
         this.prisma.recentlyPlayed.findMany({
           where: { userId: params.userId },
@@ -189,8 +227,14 @@ export class SmartShuffleService {
       skipPenaltyArtists = (profile.skipPenaltyArtists || {}) as Record<string, number>;
       skipPenaltyVideos = (profile.skipPenaltyVideos || {}) as Record<string, number>;
 
+      for (const fa of favoriteArtists) {
+        recordLibraryArtist(fa.artistName, true);
+      }
+
       for (const fav of favorites) {
         favoriteVideoIds.add(fav.videoId);
+        savedVideoIds.add(fav.videoId);
+        recordLibraryArtist(fav.artistRef, false);
         userSavedItems.push({
           videoId: fav.videoId,
           title: fav.titleRef,
@@ -218,6 +262,8 @@ export class SmartShuffleService {
       for (const pl of playlists) {
         for (const item of pl.items) {
           playlistVideoIds.add(item.videoId);
+          savedVideoIds.add(item.videoId);
+          recordLibraryArtist(item.artistRef, true);
           if (!favoriteVideoIds.has(item.videoId)) {
             userSavedItems.push({
               videoId: item.videoId,
@@ -257,6 +303,21 @@ export class SmartShuffleService {
       }
     }
 
+    const sortedLibraryArtists = Array.from(playlistArtistCounts.values()).sort(
+      (a, b) => Number(b.fromPlaylist) - Number(a.fromPlaylist) || b.count - a.count,
+    );
+    const matchesLibraryArtist = (rawArtist: string): string | null => {
+      const lower = rawArtist.trim().toLowerCase();
+      if (!lower) return null;
+      if (playlistArtistCounts.has(lower)) return playlistArtistCounts.get(lower)!.name;
+      for (const [key, info] of playlistArtistCounts.entries()) {
+        if (key.length >= 3 && (lower.includes(key) || key.includes(lower))) {
+          return info.name;
+        }
+      }
+      return null;
+    };
+
     const sortedTopArtists = Object.values(topArtists)
       .filter((a) => a.score > 0)
       .sort((a, b) => b.score - a.score);
@@ -269,12 +330,13 @@ export class SmartShuffleService {
 
     // 2. Build candidate pool — CACHE-FIRST! Zero search.list calls unless strictly empty!
     const candidateMap = new Map<string, YouTubeMusicItem>();
-    const addCandidates = (items: YouTubeMusicItem[]) => {
+    const addCandidates = (items: YouTubeMusicItem[], allowSaved = !excludeSaved) => {
       for (const item of items) {
         if (
           !item.videoId ||
           excludeSet.has(item.videoId) ||
           dismissedVideoIds.has(item.videoId) ||
+          (!allowSaved && savedVideoIds.has(item.videoId)) ||
           item.embeddable === false ||
           (item.availability && item.availability !== 'AVAILABLE')
         ) {
@@ -317,9 +379,9 @@ export class SmartShuffleService {
     const pooled = await this.youtube.getCandidatePool(preferredBuckets);
     addCandidates(pooled);
 
-    // Include user's saved favorites/playlists in personalized modes (0 units!)
-    if (mode === 'favorites_mix' || mode === 'my_taste') {
-      addCandidates(userSavedItems);
+    // Include user's saved favorites/playlists in mixed Smart Shuffle modes (never in unsaved-only recommendation feeds!)
+    if (!excludeSaved && (mode === 'favorites_mix' || mode === 'my_taste')) {
+      addCandidates(userSavedItems, true);
     }
 
     // Step 2b: If cached pool is still smaller than `limit * 2`, warm using 1-unit videos.list(mostPopular) ONLY (never 100-unit search.list on queue extensions!)
@@ -410,11 +472,52 @@ export class SmartShuffleService {
       }
     }
 
+    // Step 2c-bis: Fetch UNSAVED songs by the user's playlist/favorite artists (8h-cached search, max 2 artists)
+    const shouldEnrichArtists =
+      Boolean(params.userId) &&
+      apiConfigured &&
+      !quotaStatus.searchLimitReached &&
+      (params.allowArtistEnrichment ?? !params.isNextExtension) &&
+      ['my_taste', 'discover', 'favorites_mix'].includes(mode) &&
+      sortedLibraryArtists.length > 0;
+
+    if (shouldEnrichArtists) {
+      let searchesDone = 0;
+      for (const libArtist of sortedLibraryArtists.slice(0, 5)) {
+        if (searchesDone >= 2) break;
+        const libKey = libArtist.name.toLowerCase();
+        const unsavedMatchesInPool = Array.from(candidateMap.values()).filter(
+          (c) =>
+            !savedVideoIds.has(c.videoId) &&
+            (c.artist.toLowerCase().includes(libKey) || libKey.includes(c.artist.toLowerCase())),
+        ).length;
+
+        if (unsavedMatchesInPool < 3) {
+          searchesDone++;
+          const artistSearch = await this.youtube.searchMusic({
+            query: `${libArtist.name} official music`,
+            maxResults: 12,
+            cacheTtlSec: DISCOVERY_CATEGORY_TTL_SEC,
+            cacheNamespace: 'discovery',
+          });
+          addCandidates(artistSearch.items);
+          if (artistSearch.quotaExceeded) {
+            quotaExceeded = true;
+            errorCode = 'QUOTA_EXCEEDED';
+            warning = artistSearch.warning;
+            break;
+          }
+        }
+      }
+    }
+
     // Final safety fallback: if still empty (e.g. niche mode during quota exhaustion), pull from global cached pool + user saved songs!
     if (candidateMap.size < 4) {
       const globalPooled = await this.youtube.getCandidatePool(['all']);
-      addCandidates(globalPooled);
-      addCandidates(userSavedItems);
+      addCandidates(globalPooled, !excludeSaved);
+      if (!excludeSaved || candidateMap.size === 0) {
+        addCandidates(userSavedItems, true);
+      }
     }
 
     if (!apiConfigured) {
@@ -425,25 +528,71 @@ export class SmartShuffleService {
         'YouTube API daily quota limit reached (QUOTA_EXCEEDED). Smart Shuffle is running from cached Discovery tracks and your saved library.';
     }
 
-    // 3. Score candidates using real TUNIFY Taste Profile
+    // 3. Score candidates using real TUNIFY Taste Profile + playlist-artist unsaved matching
+    const modernKyrgyzArtists = [
+      'bakr',
+      'бакр',
+      'begish',
+      'бегиш',
+      'ulukmanapo',
+      'улукманапо',
+      'jax',
+      'freeman',
+      'tamga',
+      'тамга',
+      'bayastan',
+      'баястан',
+    ];
+    const genreTokens = (g: string) =>
+      g
+        .toLowerCase()
+        .split(/[\s/-]+/)
+        .filter((w) => w.length >= 3);
+
     const scored = Array.from(candidateMap.values()).map((item) => {
       let score = 20;
       const reasons: string[] = [];
       const artistKey = item.artist.trim().toLowerCase();
       const artistEntry = topArtists[artistKey];
+      const isFavorite = favoriteVideoIds.has(item.videoId);
+      const isInPlaylist = playlistVideoIds.has(item.videoId);
+      const isSaved = isFavorite || isInPlaylist;
+      const matchedLibArtist = matchesLibraryArtist(item.artist);
 
-      if (artistEntry && artistEntry.score > 0) {
-        const boost = Math.min(26, artistEntry.score * 2.5);
-        score += mode === 'discover' ? -6 : boost;
+      if (!isSaved && matchedLibArtist) {
+        score += 34;
+        reasons.push(`New from ${matchedLibArtist} (from your playlist)`);
+      } else if (!isSaved && artistEntry && artistEntry.score > 0) {
+        const boost = Math.min(24, artistEntry.score * 2.4);
+        score += mode === 'discover' ? 10 : boost;
+        reasons.push(`Based on your history (${item.artist})`);
+      } else if (artistEntry && artistEntry.score > 0) {
+        const boost = Math.min(22, artistEntry.score * 2.1);
+        score += mode === 'discover' ? -4 : boost;
         if (mode !== 'discover') reasons.push(`Because you listen to ${item.artist}`);
       } else if (mode === 'discover') {
-        score += 14;
+        score += 12;
         reasons.push('New artist discovery');
       }
 
-      if (item.genre && topGenres[item.genre] > 0) {
-        score += Math.min(18, topGenres[item.genre] * 1.8);
-        reasons.push(`Matches your ${item.genre} taste`);
+      if (item.genre) {
+        if (topGenres[item.genre] > 0) {
+          score += Math.min(22, topGenres[item.genre] * 2.2);
+          if (reasons.length === 0) reasons.push(`Matches your ${item.genre} taste`);
+        } else {
+          const itemWords = genreTokens(item.genre);
+          let bestGenreBoost = 0;
+          for (const [ug, weight] of sortedTopGenres) {
+            const uWords = genreTokens(ug);
+            if (itemWords.some((w) => uWords.includes(w))) {
+              bestGenreBoost = Math.max(bestGenreBoost, Math.min(14, weight * 1.6));
+            }
+          }
+          if (bestGenreBoost > 0) {
+            score += bestGenreBoost;
+            if (reasons.length === 0) reasons.push(`Similar ${item.genre} vibe`);
+          }
+        }
       }
 
       if (item.countryCode && topCountries[item.countryCode.toUpperCase()] > 0) {
@@ -459,13 +608,22 @@ export class SmartShuffleService {
         score += Math.min(8, topCategories[item.category]);
       }
 
-      const isFavorite = favoriteVideoIds.has(item.videoId);
-      const isInPlaylist = playlistVideoIds.has(item.videoId);
+      if (mode === 'kyrgyz_mix' || item.countryCode === 'KG') {
+        const hay = `${item.artist} ${item.title} ${item.rawTitle}`.toLowerCase();
+        if (modernKyrgyzArtists.some((a) => hay.includes(a))) {
+          score += 18;
+        }
+        const year = item.publishedAt ? new Date(item.publishedAt).getFullYear() : 2024;
+        if (year >= 2021) score += 8;
+        else if (year > 0 && year < 2019 && mode === 'kyrgyz_mix') score -= 14;
+      }
+
       if (isFavorite) {
-        score += mode === 'favorites_mix' ? 18 : mode === 'discover' ? -25 : 8;
-        if (mode !== 'discover') reasons.push('From your Favorites');
+        score += mode === 'favorites_mix' ? 16 : mode === 'discover' ? -30 : 8;
+        if (mode !== 'discover' && reasons.length === 0) reasons.push('From your Favorites');
       } else if (isInPlaylist) {
-        score += mode === 'discover' ? -15 : 5;
+        score += mode === 'discover' ? -30 : 7;
+        if (mode !== 'discover' && reasons.length === 0) reasons.push('From your Playlist');
       }
 
       if (item.verifiedOfficial) score += 4;
@@ -496,18 +654,22 @@ export class SmartShuffleService {
           recommendationReason: reasons[0] || defaultModeReason[mode],
         },
         score,
-        isFamiliar: isFavorite || isInPlaylist || Boolean(artistEntry && artistEntry.plays >= 2),
+        isFamiliar: isSaved,
       };
     });
 
-    // 4. Interleave familiar & fresh + prevent back-to-back same artist
+    // 4. Interleave saved playlist/favorites & unsaved similar/artist songs + prevent back-to-back same artist
     scored.sort((a, b) => b.score - a.score);
     const familiarPool = scored.filter((s) => s.isFamiliar);
     const freshPool = scored.filter((s) => !s.isFamiliar);
     const ordered: YouTubeMusicItem[] = [];
 
     const wantFreshRatio =
-      mode === 'discover' ? 0.85 : mode === 'favorites_mix' ? 0.5 : mode === 'my_taste' ? 0.45 : 0.7;
+      excludeSaved
+        ? 1
+        : mode === 'favorites_mix' || mode === 'my_taste'
+          ? 0.55
+          : 0.75;
 
     const pickNext = (pool: typeof scored, lastArtist: string | null) => {
       const idx = pool.findIndex(
@@ -517,18 +679,20 @@ export class SmartShuffleService {
       return pool.shift();
     };
 
+    let turn = 0;
     while (ordered.length < limit && (familiarPool.length > 0 || freshPool.length > 0)) {
       const lastArtist = ordered.length
         ? ordered[ordered.length - 1].artist.trim().toLowerCase()
         : null;
       const shouldPickFresh =
         freshPool.length > 0 &&
-        (familiarPool.length === 0 || Math.random() < wantFreshRatio);
+        (familiarPool.length === 0 || wantFreshRatio >= 1 || turn % 2 === 0 || Math.random() < wantFreshRatio);
 
       const chosen = shouldPickFresh
         ? pickNext(freshPool, lastArtist)
         : pickNext(familiarPool, lastArtist);
       if (chosen) ordered.push(chosen.item);
+      turn++;
     }
 
     if (params.userId && ordered.length > 0) {
@@ -611,7 +775,9 @@ export class SmartShuffleService {
       userId,
       mode: userId ? 'my_taste' : 'global_hits',
       limit,
-      isNextExtension: true, // Strictly pool-only (0 search.list calls!)
+      isNextExtension: true, // Strictly pool-only unless user has playlist/favorite artists to enrich
+      excludeSaved: Boolean(userId),
+      allowArtistEnrichment: Boolean(userId),
     });
     const payload = {
       title: 'Recommended For You',
@@ -641,7 +807,9 @@ export class SmartShuffleService {
       userId,
       mode: 'discover',
       limit,
-      isNextExtension: true, // Strictly pool-only (0 search.list calls!)
+      isNextExtension: true, // Strictly pool-only unless user has playlist/favorite artists to enrich
+      excludeSaved: true,
+      allowArtistEnrichment: Boolean(userId),
     });
     const payload = {
       title: 'Discover Weekly',
