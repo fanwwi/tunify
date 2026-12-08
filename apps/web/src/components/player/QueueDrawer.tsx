@@ -16,11 +16,15 @@ export function QueueDrawer() {
     smartShuffleActive,
     smartShuffleMode,
     smartShuffleLoading,
+    autoplaySimilar,
+    similarLoading,
     playSong,
     removeFromQueue,
     moveQueueItem,
     clearUpcomingQueue,
     extendSmartShuffleQueue,
+    extendSimilarQueue,
+    toggleAutoplaySimilar,
   } = usePlayerStore();
 
   const upcoming = queue.slice(queueIndex + 1);
@@ -97,7 +101,7 @@ export function QueueDrawer() {
                 <p className="text-[10px] font-semibold uppercase tracking-widest text-[#A196B5]">
                   Up Next ({upcoming.length})
                 </p>
-                {smartShuffleActive && (
+                {smartShuffleActive ? (
                   <button
                     onClick={() => extendSmartShuffleQueue()}
                     disabled={smartShuffleLoading}
@@ -110,6 +114,36 @@ export function QueueDrawer() {
                     )}
                     Add more picks
                   </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleAutoplaySimilar}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition ${
+                        autoplaySimilar
+                          ? 'bg-[#7C3AED]/25 text-[#D8B4FE]'
+                          : 'bg-white/[0.06] text-[#A196B5] hover:text-white'
+                      }`}
+                      title="Automatically queue similar songs"
+                    >
+                      Auto-queue {autoplaySimilar ? 'ON' : 'OFF'}
+                    </button>
+                    {currentSong && (
+                      <button
+                        type="button"
+                        onClick={() => void extendSimilarQueue()}
+                        disabled={similarLoading}
+                        className="text-[11px] text-[#D8B4FE] hover:text-white inline-flex items-center gap-1"
+                      >
+                        {similarLoading ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        Similar
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

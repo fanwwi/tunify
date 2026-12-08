@@ -7,9 +7,14 @@ import {
   CACHE_TTL,
   SMART_SHUFFLE_ALGO_VERSION,
 } from '../../cache/cache.constants';
-import { POPULAR_CACHE_TTL_SEC, YouTubeService } from '../youtube/youtube.service';
+import {
+  DISCOVERY_CATEGORY_TTL_SEC,
+  POPULAR_CACHE_TTL_SEC,
+  YouTubeService,
+} from '../youtube/youtube.service';
 import { DiscoveryService } from '../discovery/discovery.service';
 import { findDiscoveryCategory } from '../discovery/discovery-categories';
+import { computeMusicQualityScore } from '../youtube/youtube-classifier.util';
 import { TasteService, ArtistAffinityEntry } from '../taste/taste.service';
 import { YouTubeErrorCode, YouTubeMusicItem } from '../youtube/youtube.types';
 
@@ -266,7 +271,13 @@ export class SmartShuffleService {
     const candidateMap = new Map<string, YouTubeMusicItem>();
     const addCandidates = (items: YouTubeMusicItem[]) => {
       for (const item of items) {
-        if (!item.videoId || excludeSet.has(item.videoId) || dismissedVideoIds.has(item.videoId)) {
+        if (
+          !item.videoId ||
+          excludeSet.has(item.videoId) ||
+          dismissedVideoIds.has(item.videoId) ||
+          item.embeddable === false ||
+          (item.availability && item.availability !== 'AVAILABLE')
+        ) {
           continue;
         }
         if (!candidateMap.has(item.videoId)) {
@@ -311,11 +322,11 @@ export class SmartShuffleService {
       addCandidates(userSavedItems);
     }
 
-    // Step 2b: If cached pool is still smaller than `limit`, warm using 1-unit videos.list(mostPopular) ONLY (never 100-unit search.list on queue extensions!)
-    if (apiConfigured && candidateMap.size < limit) {
+    // Step 2b: If cached pool is still smaller than `limit * 2`, warm using 1-unit videos.list(mostPopular) ONLY (never 100-unit search.list on queue extensions!)
+    if (apiConfigured && candidateMap.size < limit * 2) {
       if (mode === 'global_hits' || mode === 'my_taste' || mode === 'discover' || mode === 'favorites_mix') {
         const regionsToWarm =
-          mode === 'discover' ? ['GB', 'KR', 'JP'] : ['US', 'GB', 'KZ'];
+          mode === 'discover' ? ['GB', 'KR', 'JP', 'RU'] : ['US', 'GB', 'KZ', 'RU', 'KR'];
         const warmed = await Promise.all(
           regionsToWarm.map((r) =>
             this.youtube.getMostPopularMusic({
@@ -458,13 +469,14 @@ export class SmartShuffleService {
       }
 
       if (item.verifiedOfficial) score += 4;
+      score += computeMusicQualityScore(item) * 0.9;
       if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 10;
       if (skipPenaltyArtists[artistKey]) score -= skipPenaltyArtists[artistKey] * 5;
 
-      if (recentCooldown25.has(item.videoId)) score -= 55;
-      else if (recentCooldown50.has(item.videoId)) score -= 25;
+      if (recentCooldown25.has(item.videoId)) score -= 45;
+      else if (recentCooldown50.has(item.videoId)) score -= 20;
 
-      score += Math.random() * 5;
+      score += Math.random() * 2.5;
 
       const defaultModeReason: Record<SmartShuffleMode, string> = {
         my_taste: 'Tailored to your TUNIFY Taste Profile',
@@ -646,5 +658,325 @@ export class SmartShuffleService {
       await this.cache.set(cacheKey, payload, CACHE_TTL.SMART_SHUFFLE_QUEUE, 'smartShuffle');
     }
     return payload;
+  }
+
+  /**
+   * Returns genuinely similar, high-quality songs to keep playback flowing continuously
+   * even when the user starts from a single song or a small Favorites list.
+   */
+  async getSimilarSongs(params: {
+    userId?: string;
+    videoId: string;
+    title?: string;
+    artist?: string;
+    channelId?: string;
+    genre?: string;
+    countryCode?: string;
+    language?: string;
+    category?: string;
+    excludeVideoIds?: string[];
+    limit?: number;
+  }) {
+    const limit = Math.min(20, Math.max(6, params.limit || 12));
+    const excludeSet = new Set<string>([params.videoId, ...(params.excludeVideoIds || [])]);
+    const seedArtist = (params.artist || '').trim();
+    const seedArtistLower = seedArtist.toLowerCase();
+    const seedTitleLower = (params.title || '').trim().toLowerCase();
+    const seedGenreLower = (params.genre || '').trim().toLowerCase();
+    const seedLangLower = (params.language || '').trim().toLowerCase();
+    const seedCountryUpper = (params.countryCode || '').trim().toUpperCase();
+    const seedCategoryLower = (params.category || '').trim().toLowerCase();
+
+    let topGenres: Record<string, number> = {};
+    let topArtists: Record<string, ArtistAffinityEntry> = {};
+    let skipPenaltyArtists: Record<string, number> = {};
+    let skipPenaltyVideos: Record<string, number> = {};
+    const dismissedVideoIds = new Set<string>();
+    const userSavedItems: YouTubeMusicItem[] = [];
+
+    if (params.userId) {
+      const [profile, favorites, feedback] = await Promise.all([
+        this.taste.recomputeTasteProfile(params.userId),
+        this.prisma.favoriteSong.findMany({
+          where: { userId: params.userId },
+          orderBy: { createdAt: 'desc' },
+          take: 40,
+        }),
+        this.prisma.recommendationFeedback.findMany({
+          where: {
+            userId: params.userId,
+            action: RecommendationFeedbackAction.DISMISSED,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 60,
+          select: { videoId: true },
+        }),
+      ]);
+
+      topGenres = (profile.topGenres || {}) as Record<string, number>;
+      topArtists = (profile.topArtists || {}) as unknown as Record<string, ArtistAffinityEntry>;
+      skipPenaltyArtists = (profile.skipPenaltyArtists || {}) as Record<string, number>;
+      skipPenaltyVideos = (profile.skipPenaltyVideos || {}) as Record<string, number>;
+      for (const fb of feedback) dismissedVideoIds.add(fb.videoId);
+
+      for (const fav of favorites) {
+        userSavedItems.push({
+          videoId: fav.videoId,
+          title: fav.titleRef,
+          rawTitle: fav.titleRef,
+          artist: fav.artistRef,
+          channelId: fav.channelId || '',
+          channelTitle: fav.channelTitle || fav.artistRef,
+          thumbnailUrl:
+            fav.thumbnailUrl || `https://i.ytimg.com/vi/${fav.videoId}/hqdefault.jpg`,
+          durationSec: fav.durationSec,
+          publishedAt: fav.createdAt.toISOString(),
+          contentType: fav.contentType || VideoContentType.OTHER,
+          contentTypeLabel: 'Saved Favorite',
+          verifiedOfficial: fav.verifiedOfficial,
+          availability: 'AVAILABLE',
+          embeddable: true,
+          youtubeUrl: `https://www.youtube.com/watch?v=${fav.videoId}`,
+          genre: fav.genre,
+          countryCode: fav.countryCode,
+          language: fav.language,
+          metadataFetchedAt: fav.metadataRefreshedAt.toISOString(),
+        });
+      }
+    }
+
+    const candidateMap = new Map<string, YouTubeMusicItem>();
+    const addCandidates = (items: YouTubeMusicItem[]) => {
+      for (const item of items) {
+        if (
+          !item.videoId ||
+          excludeSet.has(item.videoId) ||
+          dismissedVideoIds.has(item.videoId) ||
+          item.embeddable === false ||
+          (item.availability && item.availability !== 'AVAILABLE')
+        ) {
+          continue;
+        }
+        if (!candidateMap.has(item.videoId)) {
+          candidateMap.set(item.videoId, item);
+        }
+      }
+    };
+
+    const buckets = ['all', 'region:US', 'region:GB', 'region:KZ', 'region:RU'];
+    if (seedCountryUpper) buckets.unshift(`region:${seedCountryUpper}`);
+    if (seedGenreLower) buckets.unshift(`genre:${seedGenreLower}`);
+    if (seedCategoryLower) buckets.unshift(`cat:${seedCategoryLower}`);
+
+    const pooled = await this.youtube.getCandidatePool(buckets);
+    addCandidates(pooled);
+    addCandidates(userSavedItems);
+
+    const apiConfigured = this.youtube.isConfigured();
+    const quotaStatus = await this.youtube.getQuotaStatus();
+
+    // Warm 1-unit popular charts if pool is thin
+    if (apiConfigured && candidateMap.size < 20) {
+      const regions = Array.from(
+        new Set(
+          [
+            seedCountryUpper && /^[A-Z]{2}$/.test(seedCountryUpper) ? seedCountryUpper : '',
+            'US',
+            'GB',
+            'KZ',
+            'RU',
+          ].filter(Boolean),
+        ),
+      ).slice(0, 4);
+
+      const warmed = await Promise.all(
+        regions.map((r) =>
+          this.youtube.getMostPopularMusic({
+            regionCode: r,
+            maxResults: 20,
+            allowSearchFallback: false,
+          }),
+        ),
+      );
+      for (const w of warmed) addCandidates(w.items);
+    }
+
+    // Count how many close artist/genre/language matches we already have in pool
+    const isCloseMatch = (item: YouTubeMusicItem): boolean => {
+      const itemArtist = item.artist.trim().toLowerCase();
+      if (params.channelId && item.channelId && item.channelId === params.channelId) return true;
+      if (seedArtistLower && (itemArtist === seedArtistLower || itemArtist.includes(seedArtistLower))) {
+        return true;
+      }
+      if (seedGenreLower && item.genre && item.genre.toLowerCase() === seedGenreLower) return true;
+      if (seedLangLower && item.language && item.language.toLowerCase() === seedLangLower) return true;
+      return false;
+    };
+
+    const existingCloseCount = Array.from(candidateMap.values()).filter(isCloseMatch).length;
+    const isGenericArtist =
+      !seedArtistLower ||
+      seedArtistLower.length < 2 ||
+      ['unknown artist', 'youtube', 'youtube artist'].includes(seedArtistLower);
+
+    // At most ONE 8-hour cached search by seed artist/genre if pool lacks close matches
+    if (
+      apiConfigured &&
+      existingCloseCount < 4 &&
+      !isGenericArtist &&
+      !quotaStatus.searchLimitReached
+    ) {
+      const searchQuery = params.genre
+        ? `${seedArtist} ${params.genre}`
+        : `${seedArtist} official music`;
+      const relatedSearch = await this.youtube.searchMusic({
+        query: searchQuery,
+        regionCode: seedCountryUpper && /^[A-Z]{2}$/.test(seedCountryUpper) ? seedCountryUpper : undefined,
+        relevanceLanguage: seedLangLower || undefined,
+        maxResults: 15,
+        genreHint: params.genre || undefined,
+        cacheTtlSec: DISCOVERY_CATEGORY_TTL_SEC,
+        cacheNamespace: 'discovery',
+      });
+      addCandidates(relatedSearch.items);
+    }
+
+    const extractTokens = (text: string): Set<string> =>
+      new Set(
+        text
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+          .split(/\s+/)
+          .filter((t) => t.length >= 3 && !['official', 'video', 'music', 'audio', 'feat', 'prod'].includes(t)),
+      );
+
+    const seedTokens = extractTokens(`${seedTitleLower} ${seedArtistLower} ${seedGenreLower}`);
+    const genreWords = extractTokens(seedGenreLower);
+
+    const scored = Array.from(candidateMap.values()).map((item) => {
+      let score = 15;
+      let reason = '';
+      const itemArtistLower = item.artist.trim().toLowerCase();
+      const itemGenreLower = (item.genre || '').trim().toLowerCase();
+      const itemLangLower = (item.language || '').trim().toLowerCase();
+      const itemCountryUpper = (item.countryCode || '').trim().toUpperCase();
+
+      const sameArtist =
+        (Boolean(params.channelId) && item.channelId === params.channelId) ||
+        (Boolean(seedArtistLower) &&
+          !isGenericArtist &&
+          (itemArtistLower === seedArtistLower ||
+            itemArtistLower.includes(seedArtistLower) ||
+            seedArtistLower.includes(itemArtistLower)));
+
+      if (sameArtist) {
+        score += 34;
+        reason = `More from ${seedArtist}`;
+      }
+
+      if (seedGenreLower && itemGenreLower) {
+        if (itemGenreLower === seedGenreLower) {
+          score += 24;
+          if (!reason) reason = `Similar ${item.genre} vibe`;
+        } else {
+          const itemGenreWords = extractTokens(itemGenreLower);
+          let overlap = 0;
+          for (const w of genreWords) {
+            if (itemGenreWords.has(w)) overlap++;
+          }
+          if (overlap > 0) {
+            score += 14;
+            if (!reason) reason = `Similar ${item.genre} vibe`;
+          }
+        }
+      }
+
+      if (seedLangLower && itemLangLower && seedLangLower === itemLangLower) {
+        score += 18;
+        if (!reason && params.title) reason = `Similar to ${params.title}`;
+      }
+
+      if (seedCountryUpper && itemCountryUpper && seedCountryUpper === itemCountryUpper) {
+        score += 15;
+        if (!reason) reason = `Popular in ${itemCountryUpper}`;
+      }
+
+      if (seedCategoryLower && item.category?.toLowerCase() === seedCategoryLower) {
+        score += 12;
+      }
+
+      const itemTokens = extractTokens(`${item.title} ${item.artist} ${(item.tags || []).join(' ')}`);
+      let tokenHits = 0;
+      for (const tok of seedTokens) {
+        if (itemTokens.has(tok)) tokenHits++;
+      }
+      if (tokenHits > 0) {
+        score += Math.min(15, tokenHits * 5);
+        if (!reason && params.title) reason = `Similar to ${params.title}`;
+      }
+
+      // Popularity & official quality
+      score += computeMusicQualityScore(item) * 0.75;
+
+      // Light personal taste boost & skip penalty
+      if (item.genre && topGenres[item.genre] > 0) {
+        score += Math.min(6, topGenres[item.genre] * 0.8);
+      }
+      if (topArtists[itemArtistLower]?.score > 0) {
+        score += Math.min(6, topArtists[itemArtistLower].score * 0.8);
+      }
+      if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 10;
+      if (skipPenaltyArtists[itemArtistLower]) score -= skipPenaltyArtists[itemArtistLower] * 5;
+
+      score += Math.random() * 2;
+
+      return {
+        item: {
+          ...item,
+          recommendationScore: Number(score.toFixed(1)),
+          recommendationReason:
+            reason || (params.title ? `Up next after ${params.title}` : 'Recommended next'),
+        },
+        score,
+        sameArtist,
+        artistKey: itemArtistLower,
+      };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+
+    // Build diverse queue: max 3 tracks from the exact seed artist, no back-to-back same artist
+    const ordered: YouTubeMusicItem[] = [];
+    const remaining = [...scored];
+    let seedArtistCount = 0;
+
+    while (ordered.length < limit && remaining.length > 0) {
+      const lastArtist = ordered.length
+        ? ordered[ordered.length - 1].artist.trim().toLowerCase()
+        : null;
+
+      let pickIdx = remaining.findIndex(
+        (entry) =>
+          entry.artistKey !== lastArtist &&
+          (!entry.sameArtist || seedArtistCount < 3),
+      );
+      if (pickIdx < 0) {
+        pickIdx = remaining.findIndex((entry) => !entry.sameArtist || seedArtistCount < 3);
+      }
+      if (pickIdx < 0) pickIdx = 0;
+
+      const [picked] = remaining.splice(pickIdx, 1);
+      if (picked) {
+        if (picked.sameArtist) seedArtistCount++;
+        ordered.push(picked.item);
+      }
+    }
+
+    return {
+      items: ordered,
+      generatedAt: new Date().toISOString(),
+      apiConfigured,
+      quotaExceeded: quotaStatus.quotaExhaustedToday,
+    };
   }
 }

@@ -41,22 +41,41 @@ export class AuthController {
     private readonly config: ConfigService,
   ) {}
 
-  private setAuthCookies(res: Response, accessToken: string, refreshToken: string, ttlDays = 30) {
-    const secure =
-      this.config.get<string>('NODE_ENV') === 'production' ||
-      this.config.get<string>('COOKIE_SECURE') === 'true';
-    res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+  private getCookieOptions(req: Request) {
+    const explicit = this.config.get<string>('COOKIE_SECURE');
+    const isHttps =
+      req.secure ||
+      req.headers['x-forwarded-proto'] === 'https' ||
+      (req.headers.origin || '').startsWith('https://');
+    const secure = explicit === 'false' ? false : isHttps;
+    const frontendUrl = this.config.get<string>('FRONTEND_URL', '');
+    const reqHost = req.headers.host || '';
+    const isCrossSiteHttps =
+      secure && Boolean(frontendUrl) && Boolean(reqHost) && !frontendUrl.includes(reqHost);
+    return {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: (isCrossSiteHttps ? 'none' : 'lax') as 'none' | 'lax',
       secure,
+    };
+  }
+
+  private setAuthCookies(
+    req: Request,
+    res: Response,
+    accessToken: string,
+    refreshToken: string,
+    ttlDays = 90,
+    accessMaxAgeMs = 7 * 24 * 60 * 60 * 1000,
+  ) {
+    const base = this.getCookieOptions(req);
+    res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+      ...base,
       path: '/',
-      maxAge: 20 * 60 * 1000, // 20m (JWT itself expires at 15m)
+      maxAge: Math.max(accessMaxAgeMs, 60_000),
     });
     res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure,
-      path: '/api/auth',
+      ...base,
+      path: '/',
       maxAge: ttlDays * 24 * 60 * 60 * 1000,
     });
   }
@@ -69,6 +88,7 @@ export class AuthController {
 
   private clearAuthCookies(res: Response) {
     res.clearCookie(ACCESS_COOKIE_NAME, { path: '/' });
+    res.clearCookie(REFRESH_COOKIE_NAME, { path: '/' });
     res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/auth' });
   }
 
@@ -90,7 +110,14 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-    this.setAuthCookies(res, result.accessToken, result.refreshToken, result.ttlDays);
+    this.setAuthCookies(
+      req,
+      res,
+      result.accessToken,
+      result.refreshToken,
+      result.ttlDays,
+      result.accessMaxAgeMs,
+    );
     return result;
   }
 
@@ -105,7 +132,14 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-    this.setAuthCookies(res, result.accessToken, result.refreshToken, result.ttlDays);
+    this.setAuthCookies(
+      req,
+      res,
+      result.accessToken,
+      result.refreshToken,
+      result.ttlDays,
+      result.accessMaxAgeMs,
+    );
     return result;
   }
 
@@ -121,7 +155,14 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-    this.setAuthCookies(res, result.accessToken, result.refreshToken, result.ttlDays);
+    this.setAuthCookies(
+      req,
+      res,
+      result.accessToken,
+      result.refreshToken,
+      result.ttlDays,
+      result.accessMaxAgeMs,
+    );
     return result;
   }
 
@@ -236,7 +277,14 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-    this.setAuthCookies(res, result.accessToken, result.refreshToken, result.ttlDays);
+    this.setAuthCookies(
+      req,
+      res,
+      result.accessToken,
+      result.refreshToken,
+      result.ttlDays,
+      result.accessMaxAgeMs,
+    );
     const frontendUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:3000');
     const targetRoute = this.getDefaultRouteForRole(result.user.role);
     res.redirect(`${frontendUrl}${targetRoute}?oauth=success`);

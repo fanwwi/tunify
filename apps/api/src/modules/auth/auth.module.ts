@@ -19,7 +19,7 @@ import { GoogleStrategy } from './strategies/google.strategy';
           'sonora-dev-access-secret-key-at-least-32-characters-long',
         ),
         signOptions: {
-          expiresIn: config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m') as never,
+          expiresIn: config.get<string>('JWT_ACCESS_EXPIRES_IN', '7d') as never,
         },
       }),
     }),

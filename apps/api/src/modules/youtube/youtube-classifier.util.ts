@@ -170,9 +170,9 @@ export function isLikelyMusicVideo(params: {
   allowLongLive?: boolean;
 }): boolean {
   if (!params.embeddable) return false;
-  // Filter out YouTube Shorts / tiny snippets (< 45s) and multi-hour streams (> 18m unless live)
-  if (params.durationSec > 0 && params.durationSec < 45) return false;
-  const maxDuration = params.allowLongLive ? 5400 : 1080;
+  // Filter out YouTube Shorts / tiny snippets (< 60s) and long compilations / multi-hour streams (> 10m unless live)
+  if (params.durationSec > 0 && params.durationSec < 60) return false;
+  const maxDuration = params.allowLongLive ? 5400 : 600;
   if (params.durationSec > maxDuration) return false;
 
   const lower = params.rawTitle.toLowerCase();
@@ -186,10 +186,123 @@ export function isLikelyMusicVideo(params: {
     'walkthrough',
     'tutorial how to',
     'podcast episode',
+    '1 hour',
+    '2 hours',
+    '3 hours',
+    '10 hours',
+    'hour loop',
+    'nonstop mix',
+    'non-stop mix',
+    'megamix',
+    'dj mix',
+    'full album',
+    'сборник',
+    'лучшие песни',
+    'топ 10',
+    'топ-10',
+    'top 10 songs',
+    'top 20 songs',
+    'karaoke',
+    'караоке',
+    'минусовка',
+    'type beat',
+    'free beat',
+    'instrumental beat',
+    'interview',
+    'интервью',
+    'official trailer',
+    'teaser trailer',
+    'parody',
+    'пародия',
+    'prank',
+    'пранк',
   ];
   if (nonMusicNoise.some((term) => lower.includes(term))) {
     return false;
   }
 
   return true;
+}
+
+/**
+ * Scores how high-quality, genuine, and popular a music item is so cheap/low-effort
+ * reuploads, slowed/sped-up edits, and tiny amateur clips sink below official hits.
+ */
+export function computeMusicQualityScore(item: {
+  rawTitle?: string;
+  title?: string;
+  channelTitle?: string;
+  contentType?: VideoContentType;
+  verifiedOfficial?: boolean;
+  viewCount?: number;
+  likeCount?: number;
+  durationSec?: number;
+}): number {
+  let score = 0;
+
+  if (item.verifiedOfficial) score += 10;
+
+  switch (item.contentType) {
+    case VideoContentType.OFFICIAL_MUSIC_VIDEO:
+      score += 9;
+      break;
+    case VideoContentType.OFFICIAL_AUDIO:
+      score += 8;
+      break;
+    case VideoContentType.LIVE_PERFORMANCE:
+      score += 2;
+      break;
+    case VideoContentType.LYRIC_VIDEO:
+      score -= 4;
+      break;
+    case VideoContentType.REMIX:
+      score -= 4;
+      break;
+    case VideoContentType.COVER:
+      score -= 7;
+      break;
+    default:
+      break;
+  }
+
+  const views = item.viewCount ?? 0;
+  if (views > 0) {
+    score += Math.min(28, Math.log10(views) * 3.4);
+    if (views < 15_000 && !item.verifiedOfficial) {
+      score -= 18;
+    } else if (views < 50_000 && !item.verifiedOfficial) {
+      score -= 8;
+    }
+  }
+
+  const likes = item.likeCount ?? 0;
+  if (views > 1000 && likes > 0) {
+    const ratio = likes / views;
+    if (ratio >= 0.015) score += 3;
+    else if (ratio >= 0.006) score += 1.5;
+  }
+
+  const lowerTitle = (item.rawTitle || item.title || '').toLowerCase();
+  if (
+    /\b(sped\s*up|slowed|reverb|nightcore|8d\s*audio|bass\s*boosted|tiktok\s*version)\b/i.test(
+      lowerTitle,
+    )
+  ) {
+    score -= 14;
+  }
+
+  const lowerChannel = (item.channelTitle || '').toLowerCase();
+  if (
+    /-\s*topic$/i.test(lowerChannel) ||
+    /vevo$/i.test(lowerChannel.replace(/\s+/g, '')) ||
+    /\b(official|records|music|entertainment|label)\b/i.test(lowerChannel)
+  ) {
+    score += 4;
+  }
+
+  if (item.durationSec && item.durationSec >= 110 && item.durationSec <= 360) {
+    score += 2;
+  }
+
+  return Number(score.toFixed(2));
 }

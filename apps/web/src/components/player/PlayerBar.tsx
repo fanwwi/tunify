@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Play,
   Pause,
@@ -30,6 +31,7 @@ import { YouTubePlayerHost } from './YouTubePlayerHost';
 import { FrequencyVisualizer } from '@/components/brand/TunifyBrand';
 
 export function PlayerBar() {
+  const pathname = usePathname();
   const {
     currentSong,
     isPlaying,
@@ -62,6 +64,12 @@ export function PlayerBar() {
   const { toast } = useToast();
   const [startingSmart, setStartingSmart] = useState(false);
 
+  const isMinimalRoute =
+    pathname === '/' ||
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname === '/reset-password';
+
   const handleQuickSmartShuffle = async () => {
     setStartingSmart(true);
     const res = await startSmartShuffle(smartShuffleMode || 'my_taste');
@@ -74,6 +82,7 @@ export function PlayerBar() {
   };
 
   if (!currentSong) {
+    if (isMinimalRoute) return null;
     return (
       <div className="hidden md:flex fixed bottom-0 left-0 right-0 z-40 h-20 bg-[#120C1C]/90 backdrop-blur-2xl px-6 items-center justify-between text-xs text-[#A196B5] shadow-[0_-12px_40px_-20px_rgba(124,58,237,0.35)]">
         <div className="flex items-center gap-3">

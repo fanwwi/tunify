@@ -12,6 +12,7 @@ import { Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../cache/cache.service';
 import { AuditService } from '../audit/audit.service';
 import {
   RegisterDto,
@@ -23,15 +24,40 @@ import {
 } from './dto/auth.dto';
 import { slugify } from '../../common/utils/slug.util';
 
+const BCRYPT_ROUNDS = 10;
+const REFRESH_GRACE_TTL_SEC = 30;
+
+function parseDurationMs(raw: string | undefined, fallbackMs: number): number {
+  if (!raw) return fallbackMs;
+  const match = raw.trim().match(/^(\d+)\s*(s|m|h|d)$/i);
+  if (!match) return fallbackMs;
+  const val = parseInt(match[1], 10);
+  const unit = match[2].toLowerCase();
+  const mult =
+    unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
+  return val * mult;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly refreshInFlight = new Map<
+    string,
+    Promise<{
+      user: ReturnType<AuthService['formatUser']>;
+      accessToken: string;
+      refreshToken: string;
+      ttlDays: number;
+      accessMaxAgeMs: number;
+    }>
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    private readonly cache: CacheService,
   ) {}
 
   hashToken(token: string): string {
@@ -46,7 +72,8 @@ export class AuthService {
       'JWT_ACCESS_SECRET',
       'sonora-dev-access-secret-key-at-least-32-characters-long',
     );
-    const accessExpiresIn = this.config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m');
+    const accessExpiresIn = this.config.get<string>('JWT_ACCESS_EXPIRES_IN', '7d');
+    const accessMaxAgeMs = parseDurationMs(accessExpiresIn, 7 * 24 * 60 * 60 * 1000);
 
     const accessToken = await this.jwt.signAsync(
       { sub: user.id, email: user.email, role: user.role },
@@ -57,7 +84,7 @@ export class AuthService {
     const tokenHash = this.hashToken(refreshToken);
     const familyId = meta?.familyId || crypto.randomUUID();
     const rememberMe = meta?.rememberMe ?? true;
-    const ttlDays = rememberMe ? 30 : 7;
+    const ttlDays = rememberMe ? 90 : 14;
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
     await this.prisma.refreshToken.create({
@@ -71,7 +98,7 @@ export class AuthService {
       },
     });
 
-    return { accessToken, refreshToken, expiresAt, ttlDays };
+    return { accessToken, refreshToken, expiresAt, ttlDays, accessMaxAgeMs };
   }
 
   private formatUser(user: {
@@ -130,7 +157,7 @@ export class AuthService {
       throw new ConflictException('This username is already taken');
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 
     const user = await this.prisma.user.create({
       data: {
@@ -179,6 +206,7 @@ export class AuthService {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       ttlDays: tokens.ttlDays,
+      accessMaxAgeMs: tokens.accessMaxAgeMs,
       ...(isDev ? { devVerificationToken: rawVerifyToken } : {}),
     };
   }
@@ -190,19 +218,22 @@ export class AuthService {
     }
 
     const isEmail = rawIdentifier.includes('@');
-    const user = isEmail
-      ? await this.prisma.user.findFirst({
-          where: { email: { equals: rawIdentifier, mode: 'insensitive' } },
-          include: {
-            profile: true,
-          },
+    let user = isEmail
+      ? await this.prisma.user.findUnique({
+          where: { email: rawIdentifier },
+          include: { profile: true },
         })
       : await this.prisma.user.findFirst({
           where: { profile: { username: rawIdentifier } },
-          include: {
-            profile: true,
-          },
+          include: { profile: true },
         });
+
+    if (isEmail && !user) {
+      user = await this.prisma.user.findFirst({
+        where: { email: { equals: rawIdentifier, mode: 'insensitive' } },
+        include: { profile: true },
+      });
+    }
 
     if (!user || !user.passwordHash) {
       throw new UnauthorizedException('Invalid email/username or password');
@@ -221,31 +252,58 @@ export class AuthService {
       user.role = Role.ADMIN;
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        lastLoginAt: new Date(),
-        ...(isConfiguredAdmin ? { role: Role.ADMIN, emailVerified: true } : {}),
-      },
-    });
+    // Upgrade slow legacy cost-12 bcrypt hashes to cost-10 in background for faster future logins
+    const hashCostMatch = user.passwordHash.match(/^\$2[aby]\$(\d+)\$/);
+    const currentCost = hashCostMatch ? parseInt(hashCostMatch[1], 10) : BCRYPT_ROUNDS;
+
+    if (isConfiguredAdmin) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date(), role: Role.ADMIN, emailVerified: true },
+      });
+    } else {
+      // Non-blocking lastLoginAt update so login responds immediately
+      this.prisma.user
+        .update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        })
+        .catch(() => {});
+    }
+
+    if (currentCost > BCRYPT_ROUNDS) {
+      bcrypt
+        .hash(dto.password, BCRYPT_ROUNDS)
+        .then((fasterHash) =>
+          this.prisma.user.update({
+            where: { id: user.id },
+            data: { passwordHash: fasterHash },
+          }),
+        )
+        .catch(() => {});
+    }
 
     const tokens = await this.issueTokens(user, {
       ...meta,
       rememberMe: dto.rememberMe ?? true,
     });
-    await this.audit.log({
-      actorId: user.id,
-      action: 'AUTH_LOGIN',
-      entityType: 'User',
-      entityId: user.id,
-      ipAddress: meta?.ipAddress,
-    });
+
+    this.audit
+      .log({
+        actorId: user.id,
+        action: 'AUTH_LOGIN',
+        entityType: 'User',
+        entityId: user.id,
+        ipAddress: meta?.ipAddress,
+      })
+      .catch(() => {});
 
     return {
       user: this.formatUser(user),
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       ttlDays: tokens.ttlDays,
+      accessMaxAgeMs: tokens.accessMaxAgeMs,
     };
   }
 
@@ -254,61 +312,97 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token missing');
     }
     const tokenHash = this.hashToken(refreshToken);
-    const stored = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash },
-      include: {
-        user: {
-          include: {
-            profile: true,
+
+    const existingFlight = this.refreshInFlight.get(tokenHash);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const run = (async () => {
+      const graceKey = `tunify:auth:refresh-grace:${tokenHash}`;
+      const graceCached = await this.cache.get<{
+        user: ReturnType<AuthService['formatUser']>;
+        accessToken: string;
+        refreshToken: string;
+        ttlDays: number;
+        accessMaxAgeMs: number;
+      }>(graceKey);
+      if (graceCached) {
+        return graceCached;
+      }
+
+      const stored = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              profile: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    if (!stored) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
+      if (!stored) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
 
-    // Refresh token reuse detection — revoke entire token family
-    if (stored.revokedAt) {
-      await this.prisma.refreshToken.updateMany({
-        where: { familyId: stored.familyId },
+      // Refresh token reuse detection with 30s grace window so multi-tab races don't log users out
+      if (stored.revokedAt) {
+        const revokedRecently = Date.now() - stored.revokedAt.getTime() < REFRESH_GRACE_TTL_SEC * 1000;
+        if (revokedRecently) {
+          const fallbackGrace = await this.cache.get<typeof graceCached>(graceKey);
+          if (fallbackGrace) return fallbackGrace;
+        }
+
+        await this.prisma.refreshToken.updateMany({
+          where: { familyId: stored.familyId },
+          data: { revokedAt: new Date() },
+        });
+        this.audit
+          .log({
+            actorId: stored.userId,
+            action: 'AUTH_REFRESH_REUSE_DETECTED',
+            entityType: 'RefreshToken',
+            entityId: stored.id,
+            metadata: { familyId: stored.familyId },
+            ipAddress: meta?.ipAddress,
+          })
+          .catch(() => {});
+        throw new UnauthorizedException('Refresh token reuse detected. Please log in again.');
+      }
+
+      if (stored.expiresAt < new Date() || !stored.user.isActive) {
+        throw new UnauthorizedException('Refresh token expired or user inactive');
+      }
+
+      await this.prisma.refreshToken.update({
+        where: { id: stored.id },
         data: { revokedAt: new Date() },
       });
-      await this.audit.log({
-        actorId: stored.userId,
-        action: 'AUTH_REFRESH_REUSE_DETECTED',
-        entityType: 'RefreshToken',
-        entityId: stored.id,
-        metadata: { familyId: stored.familyId },
-        ipAddress: meta?.ipAddress,
+
+      const originalSpanDays =
+        (stored.expiresAt.getTime() - stored.createdAt.getTime()) / (24 * 60 * 60 * 1000);
+      const tokens = await this.issueTokens(stored.user, {
+        ...meta,
+        familyId: stored.familyId,
+        rememberMe: originalSpanDays > 20,
       });
-      throw new UnauthorizedException('Refresh token reuse detected. Please log in again.');
-    }
 
-    if (stored.expiresAt < new Date() || !stored.user.isActive) {
-      throw new UnauthorizedException('Refresh token expired or user inactive');
-    }
-
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revokedAt: new Date() },
+      const response = {
+        user: this.formatUser(stored.user),
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        ttlDays: tokens.ttlDays,
+        accessMaxAgeMs: tokens.accessMaxAgeMs,
+      };
+      await this.cache.set(graceKey, response, REFRESH_GRACE_TTL_SEC);
+      return response;
+    })().finally(() => {
+      this.refreshInFlight.delete(tokenHash);
     });
 
-    const originalSpanDays =
-      (stored.expiresAt.getTime() - stored.createdAt.getTime()) / (24 * 60 * 60 * 1000);
-    const tokens = await this.issueTokens(stored.user, {
-      ...meta,
-      familyId: stored.familyId,
-      rememberMe: originalSpanDays > 10,
-    });
-
-    return {
-      user: this.formatUser(stored.user),
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      ttlDays: tokens.ttlDays,
-    };
+    this.refreshInFlight.set(tokenHash, run);
+    return run;
   }
 
   async logout(refreshToken?: string, userId?: string) {
@@ -525,7 +619,7 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired password reset token');
     }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
 
     await this.prisma.$transaction([
       this.prisma.user.update({
@@ -563,7 +657,7 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
     await this.prisma.user.update({
       where: { id: userId },
       data: { passwordHash },
@@ -633,6 +727,7 @@ export class AuthService {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       ttlDays: tokens.ttlDays,
+      accessMaxAgeMs: tokens.accessMaxAgeMs,
     };
   }
 

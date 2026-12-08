@@ -36,6 +36,8 @@ export interface YouTubeMusicItem {
   category?: string | null;
   tags?: string[];
   descriptionSnippet?: string;
+  viewCount?: number;
+  likeCount?: number;
   metadataFetchedAt: string;
   recommendationReason?: string;
   recommendationScore?: number;

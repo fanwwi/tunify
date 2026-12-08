@@ -55,7 +55,6 @@ export default function HomePage() {
     queryFn: () =>
       apiFetch<{ items: YouTubeSong[]; warning?: string }>('/smart-shuffle/recommended-for-you?limit=8'),
     staleTime: 20 * 60 * 1000,
-    enabled: Boolean(home),
   });
 
   const { data: discoverWeekly } = useQuery({
@@ -63,7 +62,6 @@ export default function HomePage() {
     queryFn: () =>
       apiFetch<{ items: YouTubeSong[]; subtitle?: string }>('/smart-shuffle/discover-weekly?limit=8'),
     staleTime: 20 * 60 * 1000,
-    enabled: Boolean(home),
   });
 
   const renderSongGrid = (

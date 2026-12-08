@@ -6,6 +6,7 @@ import { CACHE_PREFIX, CACHE_TTL, CacheNamespace } from '../../cache/cache.const
 import { YouTubeQuotaService } from './youtube-quota.service';
 import {
   classifyMusicVideo,
+  computeMusicQualityScore,
   decodeHtmlEntities,
   isLikelyMusicVideo,
   parseArtistAndTitle,
@@ -57,6 +58,10 @@ interface RawYtVideoItem {
     embeddable?: boolean;
     privacyStatus?: string;
     uploadStatus?: string;
+  };
+  statistics?: {
+    viewCount?: string;
+    likeCount?: string;
   };
 }
 
@@ -224,6 +229,8 @@ export class YouTubeService {
       category: hints?.category || null,
       tags: (snippet.tags || []).slice(0, 10),
       descriptionSnippet: snippet.description?.slice(0, 240) || undefined,
+      viewCount: raw.statistics?.viewCount ? Number(raw.statistics.viewCount) || 0 : undefined,
+      likeCount: raw.statistics?.likeCount ? Number(raw.statistics.likeCount) || 0 : undefined,
       metadataFetchedAt: new Date().toISOString(),
     };
   }
@@ -274,7 +281,7 @@ export class YouTubeService {
         const batchKey = `yt:videos:batch:${missing.sort().join(',')}`;
         const fetched = await this.coalesce(batchKey, async () => {
           const url = new URL(`${YT_API_BASE}/videos`);
-          url.searchParams.set('part', 'snippet,contentDetails,status');
+          url.searchParams.set('part', 'snippet,contentDetails,status,statistics');
           url.searchParams.set('id', missing.join(','));
           url.searchParams.set('key', this.getApiKey());
 
@@ -544,6 +551,17 @@ export class YouTubeService {
           filtered = filtered.filter((item) => item.contentType === params.contentTypeFilter);
         }
 
+        if (order !== 'date' && filtered.length > 1) {
+          filtered = filtered
+            .map((item, idx) => ({
+              item,
+              rankScore:
+                computeMusicQualityScore(item) + Math.max(0, 12 - idx * 0.6),
+            }))
+            .sort((a, b) => b.rankScore - a.rankScore)
+            .map((entry) => entry.item);
+        }
+
         const payload: YouTubeSearchResponse = {
           query: rawQuery,
           normalizedQuery: normalized,
@@ -693,7 +711,7 @@ export class YouTubeService {
 
     return this.coalesce(cacheKey, async () => {
       const url = new URL(`${YT_API_BASE}/videos`);
-      url.searchParams.set('part', 'snippet,contentDetails,status');
+      url.searchParams.set('part', 'snippet,contentDetails,status,statistics');
       url.searchParams.set('chart', 'mostPopular');
       url.searchParams.set('videoCategoryId', '10');
       url.searchParams.set('regionCode', regionCode);
@@ -738,7 +756,7 @@ export class YouTubeService {
             items?: RawYtVideoItem[];
             nextPageToken?: string;
           };
-          const items = (json.items || [])
+          const rawItems = (json.items || [])
             .map((raw) =>
               this.mapRawVideoToMusicItem(raw, {
                 countryCode: regionCode,
@@ -752,6 +770,16 @@ export class YouTubeService {
                 embeddable: item.embeddable,
               }),
             );
+
+          // Rank popular tracks by genuine music quality + chart position so official hits lead
+          // and low-effort reuploads/memes sink below.
+          const items = rawItems
+            .map((item, idx) => ({
+              item,
+              rankScore: computeMusicQualityScore(item) + Math.max(0, 10 - idx * 0.45),
+            }))
+            .sort((a, b) => b.rankScore - a.rankScore)
+            .map((entry) => entry.item);
 
           if (items.length > 0) {
             const payload: PopularPayload = {

@@ -496,6 +496,16 @@ export function YouTubePlayerHost() {
               if (s.currentSong && s.currentSong.videoId === loadedVideoIdRef.current) {
                 reportTrackComplete(s.currentSong, s.duration || s.currentSong.durationSec || 0);
               }
+              // If YouTube looped back to index 0 of its old playlist while new upcoming tracks were appended in store,
+              // advance into the newly appended queue track instead of looping!
+              if (
+                livePlaylistIdx === 0 &&
+                s.queueIndex === loadedPlaylistCountRef.current - 1 &&
+                s.queue.length > loadedPlaylistCountRef.current
+              ) {
+                void s.nextTrack(false);
+                return;
+              }
               loadedVideoIdRef.current = liveVideoId;
               s.syncTrackFromPlayer(liveVideoId, livePlaylistIdx);
             }
@@ -567,8 +577,10 @@ export function YouTubePlayerHost() {
               return;
             }
 
-            if (loadedPlaylistCountRef.current <= 1) {
-              if (s.repeatMode === 'all' && prevSong) {
+            if (s.queue.length <= 1) {
+              if (s.autoplaySimilar && s.repeatMode !== 'one') {
+                void s.nextTrack(false);
+              } else if (s.repeatMode === 'all' && prevSong) {
                 transitioningUntilRef.current = Date.now() + 2500;
                 try {
                   event.target.seekTo(0, true);
@@ -577,8 +589,14 @@ export function YouTubePlayerHost() {
                   // ignore
                 }
               } else {
-                s.nextTrack(false);
+                void s.nextTrack(false);
               }
+              return;
+            }
+
+            // If queue grew after this track started (YouTube only had 1 track loaded), advance immediately
+            if (loadedPlaylistCountRef.current <= 1) {
+              void s.nextTrack(false);
               return;
             }
 
@@ -594,12 +612,16 @@ export function YouTubePlayerHost() {
                 const ytState = p.getPlayerState?.();
                 const ytVid = p.getVideoData?.()?.video_id;
                 if (ytState === 0 || (ytState === 5 && ytVid === endedVideoId)) {
-                  if (curState.repeatMode === 'all') {
+                  if (
+                    curState.repeatMode === 'all' &&
+                    curState.queue.length <= loadedPlaylistCountRef.current &&
+                    !curState.autoplaySimilar
+                  ) {
                     p.setLoop(true);
                     p.nextVideo();
                     p.playVideo();
                   } else {
-                    curState.nextTrack(false);
+                    void curState.nextTrack(false);
                   }
                 } else if (ytState === 5 || ytState === -1) {
                   p.playVideo();
@@ -702,8 +724,10 @@ export function YouTubePlayerHost() {
         return;
       }
 
-      // 2. Same track is playing, but repeatMode switched to/from 'one' or queue was updated
-      if (desiredSig !== loadedPlaylistSigRef.current) {
+      // 2. Same track is playing: only reload YouTube playlist if repeatMode toggled to/from 'one'.
+      // Never reload mid-song just because upcoming similar/shuffle tracks were appended!
+      const loadedWasOne = loadedPlaylistSigRef.current.startsWith('one:');
+      if (desiredSig !== loadedPlaylistSigRef.current && loadedWasOne !== isRepeatOne) {
         const curTime = Math.floor(p.getCurrentTime?.() || 0);
         const startIdx = isRepeatOne ? 0 : Math.max(0, ids.indexOf(currentSong.videoId));
         loadedPlaylistSigRef.current = desiredSig;

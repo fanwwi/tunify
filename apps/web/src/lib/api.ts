@@ -49,9 +49,11 @@ export async function silentRefreshSession(notifyIfExpired = false): Promise<boo
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        useAuthStore.getState().clearAuth();
-        if (notifyIfExpired && wasAuthenticated && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+        if (res.status === 401 || res.status === 403) {
+          useAuthStore.getState().clearAuth();
+          if (notifyIfExpired && wasAuthenticated && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+          }
         }
         return false;
       }

@@ -13,6 +13,7 @@ import {
   POPULAR_CHARTS,
   findDiscoveryCategory,
 } from './discovery-categories';
+import { computeMusicQualityScore } from '../youtube/youtube-classifier.util';
 import { YouTubeArtistSummary, YouTubeErrorCode, YouTubeMusicItem } from '../youtube/youtube.types';
 
 const HOME_FEED_TTL_SEC = CACHE_TTL.DISCOVERY_HOME; // 6 hours (within 6-12h policy)
@@ -201,11 +202,11 @@ export class DiscoveryService {
    * - Never loads all 48 categories on page open.
    */
   async getHomeFeed() {
-    const cacheKey = `${CACHE_PREFIX.DISCOVERY}home:v5_1`;
-    const staleKey = `${CACHE_PREFIX.STALE}discovery:home:v5_1`;
+    const cacheKey = `${CACHE_PREFIX.DISCOVERY}home:v5_2`;
+    const staleKey = `${CACHE_PREFIX.STALE}discovery:home:v5_2`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey, {
       namespace: 'discovery',
-      apiCallsSavedOnHit: 5,
+      apiCallsSavedOnHit: 7,
     });
     if (cached) {
       return { ...cached, cached: true };
@@ -214,65 +215,121 @@ export class DiscoveryService {
     const apiConfigured = this.youtube.isConfigured();
     const quota = await this.youtube.getQuotaStatus();
 
-    const [globalTrending, kazakhPopular, turkishPopular, newReleases, kyrgyzMusic] =
-      apiConfigured
-        ? await Promise.all([
-            this.youtube.getMostPopularMusic({
-              regionCode: 'US',
-              maxResults: 12,
-              categoryHint: 'global-trending',
-              allowSearchFallback: false,
-            }),
-            this.youtube.getMostPopularMusic({
-              regionCode: 'KZ',
-              maxResults: 12,
-              categoryHint: 'kazakh-pop',
-              allowSearchFallback: false,
-            }),
-            this.youtube.getMostPopularMusic({
-              regionCode: 'TR',
-              maxResults: 10,
-              categoryHint: 'turkish-music',
-              allowSearchFallback: false,
-            }),
-            this.youtube.getMostPopularMusic({
-              regionCode: 'GB',
-              maxResults: 10,
-              categoryHint: 'new-releases',
-              allowSearchFallback: false,
-            }),
-            // Single 8h-cached Kyrgyz category fetch (0 units if already cached or quota limit reached)
-            this.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 10),
-          ])
-        : [null, null, null, null, null];
+    const [
+      usPopular,
+      kazakhPopular,
+      turkishPopular,
+      gbPopular,
+      ruPopular,
+      krPopular,
+      kyrgyzMusic,
+    ] = apiConfigured
+      ? await Promise.all([
+          this.youtube.getMostPopularMusic({
+            regionCode: 'US',
+            maxResults: 20,
+            categoryHint: 'global-trending',
+            allowSearchFallback: false,
+          }),
+          this.youtube.getMostPopularMusic({
+            regionCode: 'KZ',
+            maxResults: 18,
+            categoryHint: 'kazakh-pop',
+            allowSearchFallback: false,
+          }),
+          this.youtube.getMostPopularMusic({
+            regionCode: 'TR',
+            maxResults: 14,
+            categoryHint: 'turkish-music',
+            allowSearchFallback: false,
+          }),
+          this.youtube.getMostPopularMusic({
+            regionCode: 'GB',
+            maxResults: 16,
+            categoryHint: 'new-releases',
+            allowSearchFallback: false,
+          }),
+          this.youtube.getMostPopularMusic({
+            regionCode: 'RU',
+            maxResults: 16,
+            categoryHint: 'russian-music',
+            allowSearchFallback: false,
+          }),
+          this.youtube.getMostPopularMusic({
+            regionCode: 'KR',
+            maxResults: 12,
+            categoryHint: 'k-pop',
+            allowSearchFallback: false,
+          }),
+          // Single 8h-cached Kyrgyz category fetch (0 units if already cached or quota limit reached)
+          this.fetchCategory(findDiscoveryCategory('popular-kyrgyz-songs')!, undefined, 16),
+        ])
+      : [null, null, null, null, null, null, null];
+
+    const rankHighQuality = (items: YouTubeMusicItem[], maxCount = 12): YouTubeMusicItem[] => {
+      const seen = new Set<string>();
+      const unique = items.filter((item) => {
+        if (!item?.videoId || seen.has(item.videoId)) return false;
+        seen.add(item.videoId);
+        return item.embeddable !== false && item.availability === 'AVAILABLE';
+      });
+      const qualityFiltered = unique.filter(
+        (item) => computeMusicQualityScore(item) >= 8 || item.verifiedOfficial,
+      );
+      const source = qualityFiltered.length >= 6 ? qualityFiltered : unique;
+      return source
+        .map((item) => ({ item, q: computeMusicQualityScore(item) }))
+        .sort((a, b) => b.q - a.q)
+        .slice(0, maxCount)
+        .map((x) => x.item);
+    };
+
+    // Compose Global Trending from top-quality official hits across US, GB, KR (0 extra quota)
+    const globalTrendingItems = rankHighQuality(
+      [
+        ...(usPopular?.items || []),
+        ...(gbPopular?.items || []).slice(0, 8),
+        ...(krPopular?.items || []).slice(0, 6),
+      ],
+      12,
+    );
+
+    const globalIds = new Set(globalTrendingItems.map((i) => i.videoId));
+    const newReleasesItems = rankHighQuality(
+      [
+        ...(gbPopular?.items || []),
+        ...(ruPopular?.items || []),
+        ...(usPopular?.items || []),
+      ].filter((item) => !globalIds.has(item.videoId)),
+      12,
+    );
+
+    const kyrgyzItems = rankHighQuality(kyrgyzMusic?.items || [], 12);
+    const kazakhItems = rankHighQuality(kazakhPopular?.items || [], 12);
 
     // Compose Central Asian Discoveries cleanly from cached regional charts (0 extra search.list calls!)
-    const centralAsianItems: YouTubeMusicItem[] = [];
-    const seenCA = new Set<string>();
-    const caSources = [
-      ...(kyrgyzMusic?.items || []).slice(0, 4),
-      ...(kazakhPopular?.items || []).slice(0, 4),
-      ...(turkishPopular?.items || []).slice(0, 4),
-    ];
-    for (const item of caSources) {
-      if (!seenCA.has(item.videoId)) {
-        seenCA.add(item.videoId);
-        centralAsianItems.push(item);
-      }
-    }
+    const centralAsianItems = rankHighQuality(
+      [
+        ...kyrgyzItems.slice(0, 5),
+        ...kazakhItems.slice(0, 5),
+        ...(turkishPopular?.items || []).slice(0, 5),
+        ...(ruPopular?.items || []).slice(0, 4),
+      ],
+      12,
+    );
 
     const allItems: YouTubeMusicItem[] = [
-      ...(globalTrending?.items || []),
-      ...(kyrgyzMusic?.items || []),
-      ...(kazakhPopular?.items || []),
+      ...globalTrendingItems,
+      ...kyrgyzItems,
+      ...kazakhItems,
       ...centralAsianItems,
-      ...(newReleases?.items || []),
+      ...newReleasesItems,
     ];
 
     // If quota is exhausted and live fetch returned nothing, return 24h stale home snapshot if available!
     const quotaHit =
       quota.quotaExhaustedToday ||
-      Boolean(globalTrending?.quotaExceeded) ||
+      Boolean(usPopular?.quotaExceeded) ||
       Boolean(kyrgyzMusic?.quotaExceeded);
 
     if (allItems.length === 0 && quotaHit) {
@@ -320,13 +377,13 @@ export class DiscoveryService {
         ? 'YouTube Data API v3 is not configured yet. Add YOUTUBE_API_KEY to apps/api/.env.'
         : quotaHit
           ? 'YouTube API daily quota limit reached (QUOTA_EXCEEDED). Showing cached discovery results.'
-          : globalTrending?.warning || kyrgyzMusic?.warning || undefined,
+          : usPopular?.warning || kyrgyzMusic?.warning || undefined,
       sections: {
-        globalTrending: globalTrending?.items || [],
-        kyrgyzMusic: kyrgyzMusic?.items || [],
-        kazakhMusic: kazakhPopular?.items || [],
+        globalTrending: globalTrendingItems,
+        kyrgyzMusic: kyrgyzItems,
+        kazakhMusic: kazakhItems,
         centralAsianDiscoveries: centralAsianItems,
-        newReleases: newReleases?.items || [],
+        newReleases: newReleasesItems,
         popularArtists: Array.from(artistMap.values()),
       },
       groups: DISCOVERY_GROUPS,

@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { apiFetch, API_URL } from '@/lib/api';
 import { normalizeError } from '@/lib/error-handler';
@@ -16,6 +17,7 @@ import type { User } from '@/types';
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { user, authStatus, setAuthUser, setLikedTrackIds } = useAuthStore();
   const locale = useLocaleStore((s) => s.locale);
   const { toast } = useToast();
@@ -61,6 +63,10 @@ function LoginFormContent() {
       apiFetch<{ ids: string[] }>('/library/liked/ids')
         .then((r) => setLikedTrackIds(r.ids))
         .catch(() => {});
+      void queryClient.prefetchQuery({
+        queryKey: ['discovery-home'],
+        queryFn: () => apiFetch('/discovery/home'),
+      });
       toast(`Welcome back, ${res.user.profile?.displayName || res.user.email}`, 'success');
       router.replace(resolvePostLoginRoute(res.user.role, nextParam));
     } catch (err) {

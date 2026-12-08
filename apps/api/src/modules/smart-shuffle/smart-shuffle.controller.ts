@@ -13,6 +13,18 @@ class NextShuffleDto {
   @IsOptional() @IsArray() @IsString({ each: true }) excludeVideoIds?: string[];
 }
 
+class SimilarSongsDto {
+  @IsString() videoId: string;
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() artist?: string;
+  @IsOptional() @IsString() channelId?: string;
+  @IsOptional() @IsString() genre?: string;
+  @IsOptional() @IsString() countryCode?: string;
+  @IsOptional() @IsString() language?: string;
+  @IsOptional() @IsString() category?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) excludeVideoIds?: string[];
+}
+
 class FeedbackDto {
   @IsString() videoId: string;
   @IsOptional() @IsString() mode?: string;
@@ -76,5 +88,23 @@ export class SmartShuffleController {
   @UseGuards(OptionalJwtAuthGuard)
   discoverWeekly(@CurrentUser() user: AuthUser | undefined, @Query('limit') limit = '16') {
     return this.smartShuffle.getDiscoverWeekly(user?.id, parseInt(limit, 10) || 16);
+  }
+
+  @Post('similar')
+  @UseGuards(OptionalJwtAuthGuard)
+  similarSongs(@CurrentUser() user: AuthUser | undefined, @Body() dto: SimilarSongsDto) {
+    return this.smartShuffle.getSimilarSongs({
+      userId: user?.id,
+      videoId: dto.videoId,
+      title: dto.title,
+      artist: dto.artist,
+      channelId: dto.channelId,
+      genre: dto.genre,
+      countryCode: dto.countryCode,
+      language: dto.language,
+      category: dto.category,
+      excludeVideoIds: dto.excludeVideoIds,
+      limit: 12,
+    });
   }
 }

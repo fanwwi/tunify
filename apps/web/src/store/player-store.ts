@@ -23,6 +23,8 @@ interface PlayerState {
   smartShuffleMode: SmartShuffleMode;
   smartShuffleGenre: string | null;
   smartShuffleLoading: boolean;
+  autoplaySimilar: boolean;
+  similarLoading: boolean;
   queueOpen: boolean;
   fullScreenOpen: boolean;
   seekRequest: number | null;
@@ -36,6 +38,8 @@ interface PlayerState {
   ) => void;
   startSmartShuffle: (mode?: SmartShuffleMode, genre?: string) => Promise<{ ok: boolean; warning?: string }>;
   extendSmartShuffleQueue: () => Promise<void>;
+  extendSimilarQueue: (seedSong?: YouTubeSong) => Promise<YouTubeSong[]>;
+  toggleAutoplaySimilar: () => void;
   togglePlay: () => void;
   setPlaying: (val: boolean) => void;
   setBuffering: (val: boolean) => void;
@@ -43,7 +47,7 @@ interface PlayerState {
   setProgress: (currentTime: number, duration?: number) => void;
   requestSeek: (seconds: number) => void;
   clearSeekRequest: () => void;
-  nextTrack: (manualSkip?: boolean) => void;
+  nextTrack: (manualSkip?: boolean) => Promise<void>;
   prevTrack: () => void;
   syncTrackFromPlayer: (videoId: string, playlistIndex?: number) => void;
   setVolume: (vol: number) => void;
@@ -118,6 +122,8 @@ export const usePlayerStore = create<PlayerState>()(
       smartShuffleMode: 'my_taste',
       smartShuffleGenre: null,
       smartShuffleLoading: false,
+      autoplaySimilar: true,
+      similarLoading: false,
       queueOpen: false,
       fullScreenOpen: false,
       seekRequest: null,
@@ -162,6 +168,16 @@ export const usePlayerStore = create<PlayerState>()(
           contextId: context?.id,
           smartShuffleMode: context?.smartShuffleMode,
         });
+
+        // Always keep an active queue of similar tracks when playing 1 song or near end of list
+        if (
+          !isSmart &&
+          state.autoplaySimilar &&
+          state.repeatMode !== 'one' &&
+          normalizedQueue.length - 1 - queueIndex < 3
+        ) {
+          void get().extendSimilarQueue(song);
+        }
       },
 
       startSmartShuffle: async (mode = 'my_taste', genre) => {
@@ -224,6 +240,53 @@ export const usePlayerStore = create<PlayerState>()(
         }
       },
 
+      extendSimilarQueue: async (seedSong) => {
+        const state = get();
+        const seed = seedSong || state.currentSong;
+        if (!seed || state.similarLoading) return [];
+        set({ similarLoading: true });
+        try {
+          const excludeVideoIds = Array.from(
+            new Set([
+              seed.videoId,
+              ...state.queue.map((s) => s.videoId),
+            ]),
+          ).slice(-50);
+
+          const data = await apiFetch<{ items: YouTubeSong[] }>('/smart-shuffle/similar', {
+            method: 'POST',
+            body: JSON.stringify({
+              videoId: seed.videoId,
+              title: seed.title,
+              artist: seed.artist,
+              channelId: seed.channelId || undefined,
+              genre: seed.genre || undefined,
+              countryCode: seed.countryCode || undefined,
+              language: seed.language || undefined,
+              category: seed.category || undefined,
+              excludeVideoIds,
+            }),
+          });
+
+          if (data.items?.length) {
+            const existing = new Set(get().queue.map((s) => s.videoId));
+            const additions = data.items.filter((i) => i.videoId && !existing.has(i.videoId));
+            if (additions.length > 0) {
+              set((s) => ({ queue: [...s.queue, ...additions] }));
+              return additions;
+            }
+          }
+          return [];
+        } catch {
+          return [];
+        } finally {
+          set({ similarLoading: false });
+        }
+      },
+
+      toggleAutoplaySimilar: () =>
+        set((s) => ({ autoplaySimilar: !s.autoplaySimilar })),
+
       togglePlay: () => {
         const { currentSong, isPlaying } = get();
         if (!currentSong) return;
@@ -251,7 +314,7 @@ export const usePlayerStore = create<PlayerState>()(
         set({ seekRequest: Math.max(0, seconds), currentTime: Math.max(0, seconds) }),
       clearSeekRequest: () => set({ seekRequest: null }),
 
-      nextTrack: (manualSkip = false) => {
+      nextTrack: async (manualSkip = false) => {
         const state = get();
         const {
           queue,
@@ -264,6 +327,7 @@ export const usePlayerStore = create<PlayerState>()(
           recentSongs,
           smartShuffleActive,
           smartShuffleMode,
+          autoplaySimilar,
         } = state;
         if (queue.length === 0) return;
 
@@ -291,8 +355,20 @@ export const usePlayerStore = create<PlayerState>()(
           nextIdx = queueIndex + 1;
         }
 
-        if (nextIdx >= queue.length) {
-          if (repeatMode === 'all') {
+        let workingQueue = queue;
+        if (nextIdx >= workingQueue.length) {
+          if (autoplaySimilar && !smartShuffleActive && (repeatMode === 'off' || workingQueue.length <= 3)) {
+            const additions = await get().extendSimilarQueue(currentSong || workingQueue[workingQueue.length - 1]);
+            workingQueue = get().queue;
+            if (additions.length > 0 && nextIdx < workingQueue.length) {
+              // continue smoothly into newly fetched similar songs
+            } else if (repeatMode === 'all') {
+              nextIdx = 0;
+            } else {
+              set({ isPlaying: false });
+              return;
+            }
+          } else if (repeatMode === 'all') {
             nextIdx = 0;
           } else {
             set({ isPlaying: false });
@@ -300,7 +376,7 @@ export const usePlayerStore = create<PlayerState>()(
           }
         }
 
-        const next = queue[nextIdx];
+        const next = workingQueue[nextIdx];
         if (!next) return;
 
         set({
@@ -319,9 +395,16 @@ export const usePlayerStore = create<PlayerState>()(
           smartShuffleMode: smartShuffleActive ? smartShuffleMode : null,
         });
 
-        // Auto-extend Smart Shuffle when approaching end of queue
-        if (smartShuffleActive && queue.length - nextIdx <= 3) {
-          get().extendSmartShuffleQueue();
+        // Auto-extend Smart Shuffle or Similar Songs queue when approaching the end
+        if (smartShuffleActive && workingQueue.length - nextIdx <= 3) {
+          void get().extendSmartShuffleQueue();
+        } else if (
+          !smartShuffleActive &&
+          autoplaySimilar &&
+          repeatMode !== 'one' &&
+          workingQueue.length - nextIdx <= 3
+        ) {
+          void get().extendSimilarQueue(next);
         }
       },
 
@@ -388,7 +471,14 @@ export const usePlayerStore = create<PlayerState>()(
         });
 
         if (smartShuffleActive && queue.length - matchedIdx <= 3) {
-          get().extendSmartShuffleQueue();
+          void get().extendSmartShuffleQueue();
+        } else if (
+          !smartShuffleActive &&
+          state.autoplaySimilar &&
+          state.repeatMode !== 'one' &&
+          queue.length - matchedIdx <= 3
+        ) {
+          void get().extendSimilarQueue(next);
         }
       },
 
@@ -404,7 +494,8 @@ export const usePlayerStore = create<PlayerState>()(
             s.repeatMode === 'off' ? 'all' : s.repeatMode === 'all' ? 'one' : 'off',
         })),
 
-      addToQueue: (song) =>
+      addToQueue: (song) => {
+        const hadSong = Boolean(get().currentSong);
         set((s) => {
           if (!s.currentSong) {
             return {
@@ -417,7 +508,11 @@ export const usePlayerStore = create<PlayerState>()(
           }
           if (s.queue.some((q) => q.videoId === song.videoId)) return s;
           return { queue: [...s.queue, song] };
-        }),
+        });
+        if (!hadSong && get().autoplaySimilar && get().repeatMode !== 'one') {
+          void get().extendSimilarQueue(song);
+        }
+      },
 
       playNext: (song) =>
         set((s) => {
@@ -489,13 +584,20 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'tunify-player-v5',
-      version: 2,
+      version: 3,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState || {}) as Partial<PlayerState>;
         if (version < 2) {
           return {
             ...state,
             repeatMode: state.repeatMode === 'one' ? 'one' : 'all',
+            autoplaySimilar: true,
+          };
+        }
+        if (version < 3) {
+          return {
+            ...state,
+            autoplaySimilar: state.autoplaySimilar ?? true,
           };
         }
         return state;
@@ -512,6 +614,7 @@ export const usePlayerStore = create<PlayerState>()(
         shuffle: state.shuffle,
         repeatMode: state.repeatMode,
         smartShuffleMode: state.smartShuffleMode,
+        autoplaySimilar: state.autoplaySimilar,
       }),
     },
   ),

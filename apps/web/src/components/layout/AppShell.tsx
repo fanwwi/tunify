@@ -26,8 +26,6 @@ import { useLocaleStore, type AppLocale } from '@/store/locale-store';
 import { usePlayerStore } from '@/store/player-store';
 import { apiFetch } from '@/lib/api';
 import { UI_LABELS } from '@/lib/error-handler';
-import { PlayerBar } from '@/components/player/PlayerBar';
-import { QueueDrawer } from '@/components/player/QueueDrawer';
 import { useToast } from '@/components/providers/ToastProvider';
 import { TunifyWordmark } from '@/components/brand/TunifyBrand';
 import type { PlaylistSummary } from '@/types';
@@ -371,12 +369,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
-
-      {/* Right Queue Drawer */}
-      <QueueDrawer />
-
-      {/* Persistent Global YouTube Player & Music Bar */}
-      <PlayerBar />
 
       {/* Mobile Bottom Navigation Bar (5 equal flex items — fits cleanly down to 300px) */}
       <nav
