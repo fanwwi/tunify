@@ -150,35 +150,54 @@ export class SmartShuffleService {
     const favoriteVideoIds = new Set<string>();
     const playlistVideoIds = new Set<string>();
     const savedVideoIds = new Set<string>();
-    const playlistArtistCounts = new Map<string, { name: string; count: number; fromPlaylist: boolean }>();
+    const playlistArtistCounts = new Map<
+      string,
+      { name: string; count: number; fromSaved: boolean }
+    >();
     const recentCooldown25 = new Set<string>();
     const recentCooldown50 = new Set<string>();
     const dismissedVideoIds = new Set<string>();
     const userSavedItems: YouTubeMusicItem[] = [];
 
-    const recordLibraryArtist = (rawArtist: string | null | undefined, fromPlaylist: boolean) => {
+    const cleanArtistName = (raw: string) =>
+      raw
+        .replace(/\s*-\s*topic$/i, '')
+        .replace(/\s*vevo$/i, '')
+        .replace(/\s*\bofficial\b\s*$/i, '')
+        .replace(/\s*\bmusic\b\s*$/i, '')
+        .trim();
+
+    const recordUserArtist = (
+      rawArtist: string | null | undefined,
+      fromSaved: boolean,
+      weight = 1,
+    ) => {
       if (!rawArtist) return;
       const parts = rawArtist
-        .split(/\s*(?:,|&|feat\.?|ft\.?|x)\s*/i)
-        .map((p) => p.trim())
+        .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\sx\s)\s*/i)
+        .map(cleanArtistName)
         .filter(
           (p) =>
             p.length >= 2 &&
-            !['unknown artist', 'youtube', 'youtube artist', 'various artists'].includes(
-              p.toLowerCase(),
-            ),
+            ![
+              'unknown artist',
+              'youtube',
+              'youtube artist',
+              'various artists',
+              'topic',
+            ].includes(p.toLowerCase()),
         );
       for (const name of parts) {
         const key = name.toLowerCase();
         const prev = playlistArtistCounts.get(key);
         if (prev) {
-          prev.count += fromPlaylist ? 2 : 1;
-          if (fromPlaylist) prev.fromPlaylist = true;
+          prev.count += weight;
+          if (fromSaved) prev.fromSaved = true;
         } else {
           playlistArtistCounts.set(key, {
             name,
-            count: fromPlaylist ? 2 : 1,
-            fromPlaylist,
+            count: weight,
+            fromSaved,
           });
         }
       }
@@ -228,13 +247,13 @@ export class SmartShuffleService {
       skipPenaltyVideos = (profile.skipPenaltyVideos || {}) as Record<string, number>;
 
       for (const fa of favoriteArtists) {
-        recordLibraryArtist(fa.artistName, true);
+        recordUserArtist(fa.artistName, true, 4);
       }
 
       for (const fav of favorites) {
         favoriteVideoIds.add(fav.videoId);
         savedVideoIds.add(fav.videoId);
-        recordLibraryArtist(fav.artistRef, false);
+        recordUserArtist(fav.artistRef, true, 3);
         userSavedItems.push({
           videoId: fav.videoId,
           title: fav.titleRef,
@@ -263,7 +282,7 @@ export class SmartShuffleService {
         for (const item of pl.items) {
           playlistVideoIds.add(item.videoId);
           savedVideoIds.add(item.videoId);
-          recordLibraryArtist(item.artistRef, true);
+          recordUserArtist(item.artistRef, true, 3);
           if (!favoriteVideoIds.has(item.videoId)) {
             userSavedItems.push({
               videoId: item.videoId,
@@ -294,6 +313,9 @@ export class SmartShuffleService {
       recent.forEach((r, idx) => {
         if (idx < 25) recentCooldown25.add(r.videoId);
         recentCooldown50.add(r.videoId);
+        if (!r.skipped) {
+          recordUserArtist(r.artistRef, false, idx < 15 ? 2 : 1);
+        }
       });
 
       for (const fb of feedback) {
@@ -304,15 +326,32 @@ export class SmartShuffleService {
     }
 
     const sortedLibraryArtists = Array.from(playlistArtistCounts.values()).sort(
-      (a, b) => Number(b.fromPlaylist) - Number(a.fromPlaylist) || b.count - a.count,
+      (a, b) => Number(b.fromSaved) - Number(a.fromSaved) || b.count - a.count,
     );
-    const matchesLibraryArtist = (rawArtist: string): string | null => {
-      const lower = rawArtist.trim().toLowerCase();
-      if (!lower) return null;
-      if (playlistArtistCounts.has(lower)) return playlistArtistCounts.get(lower)!.name;
+    const matchesLibraryArtist = (
+      item: Pick<YouTubeMusicItem, 'artist' | 'channelTitle' | 'rawTitle' | 'title'>,
+    ): { name: string; fromSaved: boolean } | null => {
+      const artistLower = cleanArtistName(item.artist || '').toLowerCase();
+      const channelLower = cleanArtistName(item.channelTitle || '').toLowerCase();
+      const titleLower = (item.rawTitle || item.title || '').toLowerCase();
+
+      if (artistLower && playlistArtistCounts.has(artistLower)) {
+        const hit = playlistArtistCounts.get(artistLower)!;
+        return { name: hit.name, fromSaved: hit.fromSaved };
+      }
+      if (channelLower && playlistArtistCounts.has(channelLower)) {
+        const hit = playlistArtistCounts.get(channelLower)!;
+        return { name: hit.name, fromSaved: hit.fromSaved };
+      }
+
       for (const [key, info] of playlistArtistCounts.entries()) {
-        if (key.length >= 3 && (lower.includes(key) || key.includes(lower))) {
-          return info.name;
+        if (key.length < 3) continue;
+        if (
+          (artistLower && (artistLower.includes(key) || key.includes(artistLower))) ||
+          (channelLower && channelLower.includes(key)) ||
+          titleLower.includes(key)
+        ) {
+          return { name: info.name, fromSaved: info.fromSaved };
         }
       }
       return null;
@@ -359,6 +398,9 @@ export class SmartShuffleService {
         : null;
 
     // Step 2a: Pull from shared cached Discovery pool first (0 units!)
+    // Personal modes ignore regional country preferences unless an explicit regional mode is selected.
+    const isExplicitRegionalMode =
+      mode === 'kyrgyz_mix' || mode === 'kazakh_mix' || mode === 'regional_mix';
     const preferredBuckets: string[] = [];
     if (mode === 'kyrgyz_mix') {
       preferredBuckets.push('region:KG', 'cat:popular-kyrgyz-songs', 'cat:kyrgyz-pop', 'cat:kyrgyz-rap');
@@ -371,9 +413,8 @@ export class SmartShuffleService {
     } else if (mode === 'global_hits') {
       preferredBuckets.push('region:US', 'region:GB', 'region:KR');
     } else {
-      for (const [c] of sortedTopCountries.slice(0, 2)) preferredBuckets.push(`region:${c}`);
-      for (const [g] of sortedTopGenres.slice(0, 2)) preferredBuckets.push(`genre:${g}`);
-      preferredBuckets.push('all');
+      for (const [g] of sortedTopGenres.slice(0, 3)) preferredBuckets.push(`genre:${g}`);
+      preferredBuckets.push('all', 'region:US', 'region:GB');
     }
 
     const pooled = await this.youtube.getCandidatePool(preferredBuckets);
@@ -388,7 +429,9 @@ export class SmartShuffleService {
     if (apiConfigured && candidateMap.size < limit * 2) {
       if (mode === 'global_hits' || mode === 'my_taste' || mode === 'discover' || mode === 'favorites_mix') {
         const regionsToWarm =
-          mode === 'discover' ? ['GB', 'KR', 'JP', 'RU'] : ['US', 'GB', 'KZ', 'RU', 'KR'];
+          mode === 'global_hits'
+            ? ['US', 'GB', 'KR', 'RU']
+            : ['US', 'GB'];
         const warmed = await Promise.all(
           regionsToWarm.map((r) =>
             this.youtube.getMostPopularMusic({
@@ -472,7 +515,7 @@ export class SmartShuffleService {
       }
     }
 
-    // Step 2c-bis: Fetch UNSAVED songs by the user's playlist/favorite artists (8h-cached search, max 2 artists)
+    // Step 2c-bis: Fetch UNSAVED songs by the user's saved/listened artists (8h-cached search, up to 4 artists)
     const shouldEnrichArtists =
       Boolean(params.userId) &&
       apiConfigured &&
@@ -483,19 +526,19 @@ export class SmartShuffleService {
 
     if (shouldEnrichArtists) {
       let searchesDone = 0;
-      for (const libArtist of sortedLibraryArtists.slice(0, 5)) {
-        if (searchesDone >= 2) break;
+      for (const libArtist of sortedLibraryArtists.slice(0, 8)) {
+        if (searchesDone >= 4) break;
         const libKey = libArtist.name.toLowerCase();
-        const unsavedMatchesInPool = Array.from(candidateMap.values()).filter(
-          (c) =>
-            !savedVideoIds.has(c.videoId) &&
-            (c.artist.toLowerCase().includes(libKey) || libKey.includes(c.artist.toLowerCase())),
-        ).length;
+        const unsavedMatchesInPool = Array.from(candidateMap.values()).filter((c) => {
+          if (savedVideoIds.has(c.videoId)) return false;
+          const hay = `${c.artist} ${c.channelTitle} ${c.rawTitle}`.toLowerCase();
+          return hay.includes(libKey) && computeMusicQualityScore(c) >= 6;
+        }).length;
 
-        if (unsavedMatchesInPool < 3) {
+        if (unsavedMatchesInPool < 4) {
           searchesDone++;
           const artistSearch = await this.youtube.searchMusic({
-            query: `${libArtist.name} official music`,
+            query: libArtist.name,
             maxResults: 12,
             cacheTtlSec: DISCOVERY_CATEGORY_TTL_SEC,
             cacheNamespace: 'discovery',
@@ -552,32 +595,35 @@ export class SmartShuffleService {
     const scored = Array.from(candidateMap.values()).map((item) => {
       let score = 20;
       const reasons: string[] = [];
-      const artistKey = item.artist.trim().toLowerCase();
-      const artistEntry = topArtists[artistKey];
+      const artistKey = cleanArtistName(item.artist || '').toLowerCase();
+      const artistEntry = topArtists[artistKey] || topArtists[item.artist.trim().toLowerCase()];
       const isFavorite = favoriteVideoIds.has(item.videoId);
       const isInPlaylist = playlistVideoIds.has(item.videoId);
       const isSaved = isFavorite || isInPlaylist;
-      const matchedLibArtist = matchesLibraryArtist(item.artist);
+      const matchedLibArtist = matchesLibraryArtist(item);
 
       if (!isSaved && matchedLibArtist) {
-        score += 34;
-        reasons.push(`New from ${matchedLibArtist} (from your playlist)`);
+        score += matchedLibArtist.fromSaved ? 90 : 70;
+        reasons.push(
+          matchedLibArtist.fromSaved
+            ? `More from ${matchedLibArtist.name} (from your library)`
+            : `More from ${matchedLibArtist.name} (based on your listening)`,
+        );
       } else if (!isSaved && artistEntry && artistEntry.score > 0) {
-        const boost = Math.min(24, artistEntry.score * 2.4);
-        score += mode === 'discover' ? 10 : boost;
+        score += Math.min(55, 30 + artistEntry.score * 2.5);
         reasons.push(`Based on your history (${item.artist})`);
       } else if (artistEntry && artistEntry.score > 0) {
         const boost = Math.min(22, artistEntry.score * 2.1);
         score += mode === 'discover' ? -4 : boost;
         if (mode !== 'discover') reasons.push(`Because you listen to ${item.artist}`);
       } else if (mode === 'discover') {
-        score += 12;
+        score += 10;
         reasons.push('New artist discovery');
       }
 
       if (item.genre) {
         if (topGenres[item.genre] > 0) {
-          score += Math.min(22, topGenres[item.genre] * 2.2);
+          score += Math.min(30, topGenres[item.genre] * 2.8);
           if (reasons.length === 0) reasons.push(`Matches your ${item.genre} taste`);
         } else {
           const itemWords = genreTokens(item.genre);
@@ -585,7 +631,7 @@ export class SmartShuffleService {
           for (const [ug, weight] of sortedTopGenres) {
             const uWords = genreTokens(ug);
             if (itemWords.some((w) => uWords.includes(w))) {
-              bestGenreBoost = Math.max(bestGenreBoost, Math.min(14, weight * 1.6));
+              bestGenreBoost = Math.max(bestGenreBoost, Math.min(20, weight * 2));
             }
           }
           if (bestGenreBoost > 0) {
@@ -595,46 +641,45 @@ export class SmartShuffleService {
         }
       }
 
-      if (item.countryCode && topCountries[item.countryCode.toUpperCase()] > 0) {
-        score += Math.min(12, topCountries[item.countryCode.toUpperCase()] * 1.5);
-        if (reasons.length === 0) reasons.push(`Matches your regional preference (${item.countryCode})`);
-      }
-
-      if (item.language && topLanguages[item.language.toLowerCase()] > 0) {
-        score += Math.min(10, topLanguages[item.language.toLowerCase()] * 1.4);
-      }
-
-      if (item.category && topCategories[item.category] > 0) {
-        score += Math.min(8, topCategories[item.category]);
-      }
-
-      if (mode === 'kyrgyz_mix' || item.countryCode === 'KG') {
-        const hay = `${item.artist} ${item.title} ${item.rawTitle}`.toLowerCase();
-        if (modernKyrgyzArtists.some((a) => hay.includes(a))) {
-          score += 18;
+      // Apply regional & language signals ONLY in explicit regional modes
+      if (isExplicitRegionalMode) {
+        if (item.countryCode && topCountries[item.countryCode.toUpperCase()] > 0) {
+          score += Math.min(12, topCountries[item.countryCode.toUpperCase()] * 1.5);
         }
-        const year = item.publishedAt ? new Date(item.publishedAt).getFullYear() : 2024;
-        if (year >= 2021) score += 8;
-        else if (year > 0 && year < 2019 && mode === 'kyrgyz_mix') score -= 14;
+        if (item.language && topLanguages[item.language.toLowerCase()] > 0) {
+          score += Math.min(10, topLanguages[item.language.toLowerCase()] * 1.4);
+        }
+        if (item.category && topCategories[item.category] > 0) {
+          score += Math.min(8, topCategories[item.category]);
+        }
+        if (mode === 'kyrgyz_mix') {
+          const hay = `${item.artist} ${item.title} ${item.rawTitle}`.toLowerCase();
+          if (modernKyrgyzArtists.some((a) => hay.includes(a))) {
+            score += 18;
+          }
+          const year = item.publishedAt ? new Date(item.publishedAt).getFullYear() : 2024;
+          if (year >= 2021) score += 8;
+          else if (year > 0 && year < 2019) score -= 14;
+        }
       }
 
       if (isFavorite) {
-        score += mode === 'favorites_mix' ? 16 : mode === 'discover' ? -30 : 8;
+        score += mode === 'favorites_mix' ? 24 : mode === 'discover' ? -40 : 14;
         if (mode !== 'discover' && reasons.length === 0) reasons.push('From your Favorites');
       } else if (isInPlaylist) {
-        score += mode === 'discover' ? -30 : 7;
+        score += mode === 'discover' ? -40 : 14;
         if (mode !== 'discover' && reasons.length === 0) reasons.push('From your Playlist');
       }
 
       if (item.verifiedOfficial) score += 4;
-      score += computeMusicQualityScore(item) * 0.9;
-      if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 10;
-      if (skipPenaltyArtists[artistKey]) score -= skipPenaltyArtists[artistKey] * 5;
+      score += computeMusicQualityScore(item) * 0.7;
+      if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 12;
+      if (skipPenaltyArtists[artistKey]) score -= skipPenaltyArtists[artistKey] * 6;
 
-      if (recentCooldown25.has(item.videoId)) score -= 45;
-      else if (recentCooldown50.has(item.videoId)) score -= 20;
+      if (recentCooldown25.has(item.videoId)) score -= isSaved ? 15 : 40;
+      else if (recentCooldown50.has(item.videoId)) score -= isSaved ? 5 : 18;
 
-      score += Math.random() * 2.5;
+      score += Math.random() * 2;
 
       const defaultModeReason: Record<SmartShuffleMode, string> = {
         my_taste: 'Tailored to your TUNIFY Taste Profile',
@@ -647,6 +692,7 @@ export class SmartShuffleService {
         favorites_mix: 'Inspired by your Favorite Songs',
       };
 
+      const primaryArtistKey = (matchedLibArtist?.name || artistKey || 'other').toLowerCase();
       return {
         item: {
           ...item,
@@ -655,14 +701,16 @@ export class SmartShuffleService {
         },
         score,
         isFamiliar: isSaved,
+        primaryArtistKey,
       };
     });
 
-    // 4. Interleave saved playlist/favorites & unsaved similar/artist songs + prevent back-to-back same artist
+    // 4. Interleave saved playlist/favorites & unsaved artist/similar songs + round-robin across user's artists!
     scored.sort((a, b) => b.score - a.score);
     const familiarPool = scored.filter((s) => s.isFamiliar);
     const freshPool = scored.filter((s) => !s.isFamiliar);
     const ordered: YouTubeMusicItem[] = [];
+    const artistCountInQueue = new Map<string, number>();
 
     const wantFreshRatio =
       excludeSaved
@@ -672,17 +720,46 @@ export class SmartShuffleService {
           : 0.75;
 
     const pickNext = (pool: typeof scored, lastArtist: string | null) => {
-      const idx = pool.findIndex(
-        (entry) => entry.item.artist.trim().toLowerCase() !== lastArtist,
+      if (pool.length === 0) return undefined;
+      // Round-robin only among top-tier candidates near pool[0].score so user-artist tracks
+      // are never displaced by generic trending tracks!
+      const topBandScore = pool[0].score - 25;
+      const topBand = pool.filter((e) => e.score >= topBandScore);
+      const minUsed = Math.min(
+        ...topBand.map((e) => artistCountInQueue.get(e.primaryArtistKey) || 0),
       );
-      if (idx >= 0) return pool.splice(idx, 1)[0];
-      return pool.shift();
+      let idx = pool.findIndex(
+        (entry) =>
+          entry.score >= topBandScore &&
+          entry.primaryArtistKey !== lastArtist &&
+          (artistCountInQueue.get(entry.primaryArtistKey) || 0) <= minUsed &&
+          (artistCountInQueue.get(entry.primaryArtistKey) || 0) < 4,
+      );
+      if (idx < 0) {
+        idx = pool.findIndex(
+          (entry) =>
+            entry.primaryArtistKey !== lastArtist &&
+            (artistCountInQueue.get(entry.primaryArtistKey) || 0) < 4,
+        );
+      }
+      if (idx < 0) {
+        idx = pool.findIndex((entry) => entry.primaryArtistKey !== lastArtist);
+      }
+      if (idx < 0) idx = 0;
+      const chosen = pool.splice(idx, 1)[0];
+      if (chosen) {
+        artistCountInQueue.set(
+          chosen.primaryArtistKey,
+          (artistCountInQueue.get(chosen.primaryArtistKey) || 0) + 1,
+        );
+      }
+      return chosen;
     };
 
     let turn = 0;
     while (ordered.length < limit && (familiarPool.length > 0 || freshPool.length > 0)) {
       const lastArtist = ordered.length
-        ? ordered[ordered.length - 1].artist.trim().toLowerCase()
+        ? cleanArtistName(ordered[ordered.length - 1].artist || '').toLowerCase()
         : null;
       const shouldPickFresh =
         freshPool.length > 0 &&
@@ -931,8 +1008,7 @@ export class SmartShuffleService {
       }
     };
 
-    const buckets = ['all', 'region:US', 'region:GB', 'region:KZ', 'region:RU'];
-    if (seedCountryUpper) buckets.unshift(`region:${seedCountryUpper}`);
+    const buckets = ['all', 'region:US', 'region:GB'];
     if (seedGenreLower) buckets.unshift(`genre:${seedGenreLower}`);
     if (seedCategoryLower) buckets.unshift(`cat:${seedCategoryLower}`);
 
@@ -943,22 +1019,10 @@ export class SmartShuffleService {
     const apiConfigured = this.youtube.isConfigured();
     const quotaStatus = await this.youtube.getQuotaStatus();
 
-    // Warm 1-unit popular charts if pool is thin
+    // Warm 1-unit global popular charts if pool is thin
     if (apiConfigured && candidateMap.size < 20) {
-      const regions = Array.from(
-        new Set(
-          [
-            seedCountryUpper && /^[A-Z]{2}$/.test(seedCountryUpper) ? seedCountryUpper : '',
-            'US',
-            'GB',
-            'KZ',
-            'RU',
-          ].filter(Boolean),
-        ),
-      ).slice(0, 4);
-
       const warmed = await Promise.all(
-        regions.map((r) =>
+        ['US', 'GB'].map((r) =>
           this.youtube.getMostPopularMusic({
             regionCode: r,
             maxResults: 20,
@@ -969,38 +1033,39 @@ export class SmartShuffleService {
       for (const w of warmed) addCandidates(w.items);
     }
 
-    // Count how many close artist/genre/language matches we already have in pool
+    // Count how many close artist/genre matches we already have in pool
+    const cleanSeedArtist = seedArtist
+      .replace(/\s*-\s*topic$/i, '')
+      .replace(/\s*vevo$/i, '')
+      .replace(/\s*\bofficial\b\s*$/i, '')
+      .trim();
+    const cleanSeedArtistLower = cleanSeedArtist.toLowerCase();
+
     const isCloseMatch = (item: YouTubeMusicItem): boolean => {
-      const itemArtist = item.artist.trim().toLowerCase();
+      const hay = `${item.artist} ${item.channelTitle} ${item.rawTitle}`.toLowerCase();
       if (params.channelId && item.channelId && item.channelId === params.channelId) return true;
-      if (seedArtistLower && (itemArtist === seedArtistLower || itemArtist.includes(seedArtistLower))) {
+      if (cleanSeedArtistLower.length >= 2 && hay.includes(cleanSeedArtistLower)) {
         return true;
       }
       if (seedGenreLower && item.genre && item.genre.toLowerCase() === seedGenreLower) return true;
-      if (seedLangLower && item.language && item.language.toLowerCase() === seedLangLower) return true;
       return false;
     };
 
     const existingCloseCount = Array.from(candidateMap.values()).filter(isCloseMatch).length;
     const isGenericArtist =
-      !seedArtistLower ||
-      seedArtistLower.length < 2 ||
-      ['unknown artist', 'youtube', 'youtube artist'].includes(seedArtistLower);
+      !cleanSeedArtistLower ||
+      cleanSeedArtistLower.length < 2 ||
+      ['unknown artist', 'youtube', 'youtube artist'].includes(cleanSeedArtistLower);
 
-    // At most ONE 8-hour cached search by seed artist/genre if pool lacks close matches
+    // At most ONE 8-hour cached search by seed artist if pool lacks close matches
     if (
       apiConfigured &&
       existingCloseCount < 4 &&
       !isGenericArtist &&
       !quotaStatus.searchLimitReached
     ) {
-      const searchQuery = params.genre
-        ? `${seedArtist} ${params.genre}`
-        : `${seedArtist} official music`;
       const relatedSearch = await this.youtube.searchMusic({
-        query: searchQuery,
-        regionCode: seedCountryUpper && /^[A-Z]{2}$/.test(seedCountryUpper) ? seedCountryUpper : undefined,
-        relevanceLanguage: seedLangLower || undefined,
+        query: cleanSeedArtist,
         maxResults: 15,
         genreHint: params.genre || undefined,
         cacheTtlSec: DISCOVERY_CATEGORY_TTL_SEC,
@@ -1018,33 +1083,31 @@ export class SmartShuffleService {
           .filter((t) => t.length >= 3 && !['official', 'video', 'music', 'audio', 'feat', 'prod'].includes(t)),
       );
 
-    const seedTokens = extractTokens(`${seedTitleLower} ${seedArtistLower} ${seedGenreLower}`);
+    const seedTokens = extractTokens(`${seedTitleLower} ${cleanSeedArtistLower} ${seedGenreLower}`);
     const genreWords = extractTokens(seedGenreLower);
 
     const scored = Array.from(candidateMap.values()).map((item) => {
       let score = 15;
       let reason = '';
       const itemArtistLower = item.artist.trim().toLowerCase();
+      const itemHayLower = `${item.artist} ${item.channelTitle} ${item.rawTitle}`.toLowerCase();
       const itemGenreLower = (item.genre || '').trim().toLowerCase();
-      const itemLangLower = (item.language || '').trim().toLowerCase();
-      const itemCountryUpper = (item.countryCode || '').trim().toUpperCase();
 
       const sameArtist =
         (Boolean(params.channelId) && item.channelId === params.channelId) ||
-        (Boolean(seedArtistLower) &&
+        (Boolean(cleanSeedArtistLower) &&
           !isGenericArtist &&
-          (itemArtistLower === seedArtistLower ||
-            itemArtistLower.includes(seedArtistLower) ||
-            seedArtistLower.includes(itemArtistLower)));
+          (itemArtistLower === cleanSeedArtistLower ||
+            itemHayLower.includes(cleanSeedArtistLower)));
 
       if (sameArtist) {
-        score += 34;
-        reason = `More from ${seedArtist}`;
+        score += 55;
+        reason = `More from ${cleanSeedArtist}`;
       }
 
       if (seedGenreLower && itemGenreLower) {
         if (itemGenreLower === seedGenreLower) {
-          score += 24;
+          score += 26;
           if (!reason) reason = `Similar ${item.genre} vibe`;
         } else {
           const itemGenreWords = extractTokens(itemGenreLower);
@@ -1053,24 +1116,10 @@ export class SmartShuffleService {
             if (itemGenreWords.has(w)) overlap++;
           }
           if (overlap > 0) {
-            score += 14;
+            score += 16;
             if (!reason) reason = `Similar ${item.genre} vibe`;
           }
         }
-      }
-
-      if (seedLangLower && itemLangLower && seedLangLower === itemLangLower) {
-        score += 18;
-        if (!reason && params.title) reason = `Similar to ${params.title}`;
-      }
-
-      if (seedCountryUpper && itemCountryUpper && seedCountryUpper === itemCountryUpper) {
-        score += 15;
-        if (!reason) reason = `Popular in ${itemCountryUpper}`;
-      }
-
-      if (seedCategoryLower && item.category?.toLowerCase() === seedCategoryLower) {
-        score += 12;
       }
 
       const itemTokens = extractTokens(`${item.title} ${item.artist} ${(item.tags || []).join(' ')}`);
@@ -1079,19 +1128,19 @@ export class SmartShuffleService {
         if (itemTokens.has(tok)) tokenHits++;
       }
       if (tokenHits > 0) {
-        score += Math.min(15, tokenHits * 5);
+        score += Math.min(18, tokenHits * 6);
         if (!reason && params.title) reason = `Similar to ${params.title}`;
       }
 
       // Popularity & official quality
-      score += computeMusicQualityScore(item) * 0.75;
+      score += computeMusicQualityScore(item) * 0.7;
 
-      // Light personal taste boost & skip penalty
+      // Personal taste boost by genre & artists (no regional preference) & skip penalty
       if (item.genre && topGenres[item.genre] > 0) {
-        score += Math.min(6, topGenres[item.genre] * 0.8);
+        score += Math.min(10, topGenres[item.genre] * 1.2);
       }
       if (topArtists[itemArtistLower]?.score > 0) {
-        score += Math.min(6, topArtists[itemArtistLower].score * 0.8);
+        score += Math.min(14, topArtists[itemArtistLower].score * 1.4);
       }
       if (skipPenaltyVideos[item.videoId]) score -= skipPenaltyVideos[item.videoId] * 10;
       if (skipPenaltyArtists[itemArtistLower]) score -= skipPenaltyArtists[itemArtistLower] * 5;

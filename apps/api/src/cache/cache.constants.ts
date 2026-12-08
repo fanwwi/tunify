@@ -37,7 +37,7 @@ export const CACHE_TTL = {
   PLAYLIST_DETAIL: 15 * 60,
 } as const;
 
-export const SMART_SHUFFLE_ALGO_VERSION = 'v5.3';
+export const SMART_SHUFFLE_ALGO_VERSION = 'v5.4';
 
 export const CACHE_PREFIX = {
   PUBLIC: 'tunify:public:',
